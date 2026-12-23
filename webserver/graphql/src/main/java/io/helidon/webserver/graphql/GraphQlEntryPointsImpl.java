@@ -16,15 +16,13 @@
 
 package io.helidon.webserver.graphql;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
-import io.helidon.common.Weighted;
-import io.helidon.common.Weights;
 import io.helidon.common.types.Annotation;
 import io.helidon.common.types.TypedElementInfo;
+import io.helidon.service.registry.Aspect;
+import io.helidon.service.registry.AspectSupport;
 import io.helidon.service.registry.Interception;
 import io.helidon.service.registry.InterceptionContext;
 import io.helidon.service.registry.Qualifier;
@@ -35,16 +33,20 @@ import io.helidon.service.registry.ServiceInstance;
 import graphql.schema.DataFetcher;
 import graphql.schema.DataFetchingEnvironment;
 
+@SuppressWarnings("removal")
 @Service.Singleton
 class GraphQlEntryPointsImpl implements GraphQlEntryPoint.EntryPoints {
-    private final boolean noInterceptors;
-    private final List<GraphQlEntryPoint.Interceptor> interceptors;
+    private final AspectSupport.EntryPoints entryPoints;
 
     @Service.Inject
-    GraphQlEntryPointsImpl(List<ServiceInstance<Interception.EntryPointInterceptor>> entryPointInterceptors,
-                           List<ServiceInstance<GraphQlEntryPoint.Interceptor>> graphQlEntryPointInterceptors) {
-        this.noInterceptors = entryPointInterceptors.isEmpty() && graphQlEntryPointInterceptors.isEmpty();
-        this.interceptors = merge(entryPointInterceptors, graphQlEntryPointInterceptors);
+    GraphQlEntryPointsImpl(List<ServiceInstance<Interception.EntryPointInterceptor>> legacyEntryPoints,
+                           List<ServiceInstance<Aspect.EntryPointInterceptor>> aspectEntryPoints,
+                           List<ServiceInstance<GraphQlEntryPoint.Interceptor>> graphQlEntryPoints) {
+        var builder = AspectSupport.EntryPoints.builder();
+        graphQlEntryPoints.forEach(it -> builder.add(asAspect(it.get()), it.weight()));
+        legacyEntryPoints.forEach(it -> builder.add(Interception.aspect(it.get()), it.weight()));
+        aspectEntryPoints.forEach(it -> builder.add(it.get(), it.weight()));
+        this.entryPoints = builder.build();
     }
 
     @Override
@@ -53,8 +55,7 @@ class GraphQlEntryPointsImpl implements GraphQlEntryPoint.EntryPoints {
                                       List<Annotation> typeAnnotations,
                                       TypedElementInfo methodInfo,
                                       DataFetcher<?> actualDataFetcher) {
-
-        if (noInterceptors) {
+        if (entryPoints.isEmpty()) {
             return actualDataFetcher;
         }
 
@@ -64,52 +65,7 @@ class GraphQlEntryPointsImpl implements GraphQlEntryPoint.EntryPoints {
                 .serviceInfo(descriptor)
                 .build();
 
-        return new EntryPointDataFetcher(ctx, interceptors, actualDataFetcher);
-    }
-
-    private static List<GraphQlEntryPoint.Interceptor> merge(
-            List<ServiceInstance<Interception.EntryPointInterceptor>> entryPoints,
-            List<ServiceInstance<GraphQlEntryPoint.Interceptor>> graphQlEntryPoints) {
-
-        List<WeightedInterceptor> merged = new ArrayList<>();
-        graphQlEntryPoints.stream()
-                .map(it -> new WeightedInterceptor(it.get(), it.weight()))
-                .forEach(merged::add);
-
-        entryPoints.stream()
-                .map(it -> new WeightedInterceptor(toGraphQlEntryPoint(it.get()), it.weight()))
-                .forEach(merged::add);
-        Weights.sort(merged);
-
-        return merged.stream()
-                .map(WeightedInterceptor::interceptor)
-                .collect(Collectors.toUnmodifiableList());
-    }
-
-    private static GraphQlEntryPoint.Interceptor toGraphQlEntryPoint(
-            Interception.EntryPointInterceptor entryPointInterceptor) {
-        return entryPointInterceptor::proceed;
-    }
-
-    private record WeightedInterceptor(GraphQlEntryPoint.Interceptor interceptor,
-                                       double weight) implements Weighted {
-    }
-
-    private static class EntryPointDataFetcher implements DataFetcher<Object> {
-        private final InterceptionContext ctx;
-        private final List<GraphQlEntryPoint.Interceptor> interceptors;
-        private final DataFetcher<?> actualDataFetcher;
-
-        private EntryPointDataFetcher(InterceptionContext ctx,
-                                      List<GraphQlEntryPoint.Interceptor> interceptors,
-                                      DataFetcher<?> actualDataFetcher) {
-            this.ctx = ctx;
-            this.interceptors = interceptors;
-            this.actualDataFetcher = actualDataFetcher;
-        }
-
-        @Override
-        public Object get(DataFetchingEnvironment environment) throws Exception {
+        return environment -> {
             var graphQlContext = environment.getGraphQlContext();
             if (graphQlContext != null) {
                 GraphQlService.ResolverInvocation invocation = graphQlContext.get(GraphQlService.RESOLVER_INVOCATION_KEY);
@@ -117,47 +73,19 @@ class GraphQlEntryPointsImpl implements GraphQlEntryPoint.EntryPoints {
                     invocation.markInvoked();
                 }
             }
-            return createChain().proceed(environment);
-        }
-
-        private GraphQlEntryPoint.Interceptor.Chain createChain() {
-            return new Invocation(ctx, interceptors, actualDataFetcher);
-        }
+            return entryPoints.invoke(ctx, args -> actualDataFetcher.get((DataFetchingEnvironment) args[0]), environment);
+        };
     }
 
-    private static class Invocation implements GraphQlEntryPoint.Interceptor.Chain {
-        private final InterceptionContext ctx;
-        private final List<GraphQlEntryPoint.Interceptor> interceptors;
-        private final DataFetcher<?> actualDataFetcher;
-
-        private int interceptorPos;
-
-        private Invocation(InterceptionContext ctx,
-                           List<GraphQlEntryPoint.Interceptor> interceptors,
-                           DataFetcher<?> actualDataFetcher) {
-            this.ctx = ctx;
-            this.interceptors = interceptors;
-            this.actualDataFetcher = actualDataFetcher;
-        }
-
-        @Override
-        public Object proceed(DataFetchingEnvironment environment) throws Exception {
-            if (interceptorPos < interceptors.size()) {
-                var interceptor = interceptors.get(interceptorPos);
-                interceptorPos++;
-                try {
-                    return interceptor.proceed(ctx, this, environment);
-                } catch (Exception e) {
-                    interceptorPos--;
-                    throw e;
-                }
+    private static Aspect.EntryPointInterceptor asAspect(GraphQlEntryPoint.Interceptor interceptor) {
+        return new Aspect.EntryPointInterceptor() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> T proceed(InterceptionContext ctx, Aspect.Interceptor.Chain<T> chain, Object... args) throws Exception {
+                return (T) interceptor.proceed(ctx,
+                                               environment -> chain.proceed(new Object[] {environment}),
+                                               (DataFetchingEnvironment) args[0]);
             }
-            return actualDataFetcher.get(environment);
-        }
-
-        @Override
-        public String toString() {
-            return String.valueOf(ctx.elementInfo());
-        }
+        };
     }
 }

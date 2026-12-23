@@ -32,6 +32,8 @@ import io.helidon.common.types.ResolvedType;
 import io.helidon.common.types.TypeName;
 import io.helidon.common.types.TypeNames;
 import io.helidon.service.codegen.ServiceCodegenTypes;
+import io.helidon.service.registry.Aspect;
+import io.helidon.service.registry.AspectMetadata;
 import io.helidon.service.registry.Binding;
 import io.helidon.service.registry.Dependency;
 import io.helidon.service.registry.DependencyCardinality;
@@ -130,6 +132,11 @@ class ServiceCodegenTypesTest {
         checkField(toCheck, checked, fields, "SERVICE_LOADER_DESCRIPTOR", ServiceLoader__ServiceDescriptor.class);
         checkField(toCheck, checked, fields, "SERVICE_LOOKUP", Lookup.class);
         checkField(toCheck, checked, fields, "SERVICE_QUALIFIED_INSTANCE", Service.QualifiedInstance.class);
+
+        checkField(toCheck, checked, fields, "ASPECT_METADATA", AspectMetadata.class);
+        checkField(toCheck, checked, fields, "ASPECT_INTERCEPTED", Aspect.Intercepted.class);
+        checkField(toCheck, checked, fields, "ASPECT_DELEGATE", Aspect.Delegate.class);
+        checkField(toCheck, checked, fields, "ASPECT_EXTERNAL_DELEGATE", Aspect.ExternalDelegate.class);
 
         // api.Interception.*
         checkField(toCheck, checked, fields, "INTERCEPTION_INTERCEPTED", Interception.Intercepted.class);

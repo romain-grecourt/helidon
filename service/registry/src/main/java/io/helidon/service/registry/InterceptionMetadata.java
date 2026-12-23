@@ -34,9 +34,12 @@ import io.helidon.common.types.TypedElementInfo;
  * {@link
  * ServiceDescriptor#instantiate(io.helidon.service.registry.DependencyContext,
  * InterceptionMetadata)}).
+ *
+ * @deprecated Use {@link AspectMetadata}. Scheduled for removal in Helidon 31.
  */
 @Service.Describe
 @Api.Stable
+@Deprecated(since = "28.0.0", forRemoval = true)
 public interface InterceptionMetadata {
     /**
      * Create an invoker that handles interception if needed, for constructors.
@@ -51,7 +54,10 @@ public interface InterceptionMetadata {
      * @return an invoker that handles interception if enabled and if there are matching interceptors, any checkedException
      *         will
      *         be re-thrown, any runtime exception will be re-thrown
+     *
+     * @deprecated Use the constructor invoker in {@link AspectMetadata}.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     <T> InterceptionInvoker<T> createInvoker(ServiceInfo descriptor,
                                              Set<Qualifier> typeQualifiers,
                                              List<Annotation> typeAnnotations,
@@ -73,7 +79,10 @@ public interface InterceptionMetadata {
      * @return an invoker that handles interception if enabled and if there are matching interceptors, any checkedException
      *         will
      *         be re-thrown, any runtime exception will be re-thrown
+     *
+     * @deprecated Use the instance invoker in {@link AspectMetadata}.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     <T> InterceptionInvoker<T> createInvoker(Object serviceInstance,
                                              ServiceInfo descriptor,
                                              Set<Qualifier> typeQualifiers,
@@ -81,4 +90,52 @@ public interface InterceptionMetadata {
                                              TypedElementInfo element,
                                              InterceptionInvoker<T> targetInvoker,
                                              Set<Class<? extends Throwable>> checkedExceptions);
+
+    /**
+     * Obtain the Aspect metadata associated with a legacy invoker factory.
+     *
+     * @param legacy the legacy metadata
+     * @return the Aspect view
+     *
+     * @deprecated Compatibility bridge for legacy descriptors.
+     */
+    @Api.Internal
+    @Deprecated(since = "28.0.0", forRemoval = true)
+    static AspectMetadata aspects(InterceptionMetadata legacy) {
+        if (legacy instanceof InterceptionMetadataImpl metadata) {
+            return metadata.aspects();
+        }
+        return new AspectMetadataImpl(legacy, List.of());
+    }
+
+    /**
+     * Obtain the legacy metadata associated with an Aspect invoker factory.
+     *
+     * @param aspects the Aspect metadata
+     * @return the legacy view
+     *
+     * @deprecated Compatibility bridge for legacy interceptors.
+     */
+    @Api.Internal
+    @Deprecated(since = "28.0.0", forRemoval = true)
+    static InterceptionMetadata legacy(AspectMetadata aspects) {
+        if (aspects instanceof AspectMetadataImpl metadata) {
+            return metadata.legacy();
+        }
+        return InterceptionMetadataImpl.noop();
+    }
+
+    /**
+     * Obtain a metadata view that resolves both interceptor contracts into one invocation chain.
+     *
+     * @param aspects the Aspect metadata
+     * @return metadata for elements that use both interception namespaces
+     *
+     * @deprecated Compatibility bridge for invocations using both interceptor contracts.
+     */
+    @Api.Internal
+    @Deprecated(since = "28.0.0", forRemoval = true)
+    static InterceptionMetadata combined(AspectMetadata aspects) {
+        return InterceptionMetadataImpl.combined(aspects);
+    }
 }

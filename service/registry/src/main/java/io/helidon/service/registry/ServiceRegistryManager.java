@@ -397,16 +397,17 @@ public final class ServiceRegistryManager {
                  qualifiedProvidersByQualifier,
                  typedQualifiedProviders,
                  registryDescriptor);
-            // add injection metadata information
-            ServiceDescriptor<?> interceptDescriptor = InterceptionMetadata__ServiceDescriptor.INSTANCE;
-            descriptors.add(interceptDescriptor);
-
-            bind(scopeHandlers,
-                 servicesByType,
-                 servicesByContract,
-                 qualifiedProvidersByQualifier,
-                 typedQualifiedProviders,
-                 interceptDescriptor);
+            // Both metadata views are provided by the registry.
+            for (ServiceDescriptor<?> metadata : List.of(InterceptionMetadata__ServiceDescriptor.INSTANCE,
+                                                          AspectMetadata__ServiceDescriptor.INSTANCE)) {
+                descriptors.add(metadata);
+                bind(scopeHandlers,
+                     servicesByType,
+                     servicesByContract,
+                     qualifiedProvidersByQualifier,
+                     typedQualifiedProviders,
+                     metadata);
+            }
 
             Map<ResolvedType, AtomicBoolean> accessedContracts = new HashMap<>();
 

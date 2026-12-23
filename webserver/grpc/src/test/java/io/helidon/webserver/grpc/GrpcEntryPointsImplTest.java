@@ -17,9 +17,10 @@
 package io.helidon.webserver.grpc;
 
 import java.io.InputStream;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.helidon.common.Weighted;
+import io.helidon.service.registry.AspectSupport;
 import io.helidon.service.registry.InterceptionContext;
 
 import io.grpc.Metadata;
@@ -65,7 +66,10 @@ class GrpcEntryPointsImplTest {
     }
 
     private static GrpcEntryPointsImpl.EntryPointInterceptor interceptor(GrpcEntryPoint.Interceptor interceptor) {
-        return new GrpcEntryPointsImpl.EntryPointInterceptor(null, List.of(interceptor));
+        var entryPoints = AspectSupport.EntryPoints.builder()
+                .add(GrpcEntryPointsImpl.asAspect(interceptor), Weighted.DEFAULT_WEIGHT)
+                .build();
+        return new GrpcEntryPointsImpl.EntryPointInterceptor(null, entryPoints);
     }
 
     private static GrpcEntryPoint.Interceptor failingInterceptor(Exception failure) {

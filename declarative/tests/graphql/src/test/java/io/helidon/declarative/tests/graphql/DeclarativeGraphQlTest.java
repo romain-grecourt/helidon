@@ -63,6 +63,7 @@ class DeclarativeGraphQlTest {
     @BeforeEach
     void beforeEach() {
         GraphQlEntryPointRecorder.reset();
+        GraphQlAspectEntryPointRecorder.reset();
     }
 
     @Test
@@ -141,6 +142,10 @@ class DeclarativeGraphQlTest {
         }
 
         assertThat(GraphQlEntryPointRecorder.executions(),
+                   hasItems(CatalogEndpoint.class.getName() + ".<graphql-schema>()",
+                            CatalogEndpoint.class.getName() + ".<graphql-post>()",
+                            CatalogEndpoint.class.getName() + ".<graphql-get>()"));
+        assertThat(GraphQlAspectEntryPointRecorder.executions(),
                    hasItems(CatalogEndpoint.class.getName() + ".<graphql-schema>()",
                             CatalogEndpoint.class.getName() + ".<graphql-post>()",
                             CatalogEndpoint.class.getName() + ".<graphql-get>()"));
@@ -528,7 +533,13 @@ class DeclarativeGraphQlTest {
                    hasItems(ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-schema>()",
                             ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-get>()",
                             ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-post>()"));
+        assertThat(GraphQlAspectEntryPointRecorder.executions(),
+                   hasItems(ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-schema>()",
+                            ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-get>()",
+                            ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-post>()"));
         assertThat(GraphQlEntryPointRecorder.executions(),
+                   not(hasItem(ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-introspection>()")));
+        assertThat(GraphQlAspectEntryPointRecorder.executions(),
                    not(hasItem(ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-introspection>()")));
         assertThat(GraphQlEntryPointRecorder.authorizations(),
                    hasItem(ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-introspection>()"));
@@ -547,6 +558,9 @@ class DeclarativeGraphQlTest {
         }
 
         assertThat(GraphQlEntryPointRecorder.executions(),
+                   hasItems(ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-post>()",
+                            ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-get>()"));
+        assertThat(GraphQlAspectEntryPointRecorder.executions(),
                    hasItems(ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-post>()",
                             ExplicitSecureGraphEndpoint.class.getName() + ".<graphql-get>()"));
     }

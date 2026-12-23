@@ -63,6 +63,7 @@ class DeclarativeHttpTest {
     @BeforeEach
     void beforeEach() {
         SomeEntryPointInterceptor.reset();
+        SomeAspectEntryPointInterceptor.reset();
         InheritedFtEndpoint.reset();
     }
 
@@ -75,6 +76,8 @@ class DeclarativeHttpTest {
         assertThat(json.stringValue("message", "bad"), is("Hello World!"));
 
         assertThat(SomeEntryPointInterceptor.executions(),
+                   hasItems(GreetServiceEndpoint.class.getName() + ".getDefaultMessageHandler()"));
+        assertThat(SomeAspectEntryPointInterceptor.executions(),
                    hasItems(GreetServiceEndpoint.class.getName() + ".getDefaultMessageHandler()"));
     }
 
@@ -150,6 +153,8 @@ class DeclarativeHttpTest {
         assertThat(entity.stringValue("error", "bad"), is("No greeting provided"));
 
         assertThat(SomeEntryPointInterceptor.executions(),
+                   hasItems(GreetServiceEndpoint.class.getName() + ".updateGreetingHandler(io.helidon.json.JsonObject)"));
+        assertThat(SomeAspectEntryPointInterceptor.executions(),
                    hasItems(GreetServiceEndpoint.class.getName() + ".updateGreetingHandler(io.helidon.json.JsonObject)"));
     }
 

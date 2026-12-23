@@ -32,62 +32,17 @@ import io.helidon.common.types.TypeName;
 import io.helidon.common.types.TypeNames;
 import io.helidon.common.types.TypedElementInfo;
 
-import static io.helidon.service.codegen.ServiceCodegenTypes.INTERCEPTION_INTERCEPTED;
-
 final class Interception {
     private static final Annotation RUNTIME_RETENTION = Annotation.create(Retention.class, RetentionPolicy.RUNTIME.name());
     private static final Annotation CLASS_RETENTION = Annotation.create(Retention.class, RetentionPolicy.CLASS.name());
 
     private final InterceptionStrategy interceptionStrategy;
 
-    Interception(InterceptionStrategy interceptionStrategy) {
+    private final TypeName trigger;
+
+    Interception(InterceptionStrategy interceptionStrategy, TypeName trigger) {
         this.interceptionStrategy = interceptionStrategy;
-    }
-
-    /**
-     * Find all elements that may be intercepted.
-     * This method also returns fields (as injection into fields can be intercepted).
-     * An executable element may be intercepted if one of its parameters or return type may be intercepted,
-     * in addition to annotations directly on the element.
-     *
-     * @param typeInfo type being processed
-     * @return all elements that may be intercepted (constructors, fields, methods)
-     */
-    List<TypedElements.ElementMeta> maybeIntercepted(TypeInfo typeInfo) {
-        if (interceptionStrategy == InterceptionStrategy.NONE) {
-            return List.of();
-        }
-
-        List<TypedElements.ElementMeta> result = new ArrayList<>();
-
-        // depending on strategy
-        List<TypedElements.ElementMeta> allElements = TypedElements.gatherElements(typeInfo);
-
-        if (hasInterceptTrigger(typeInfo)) {
-            // we cannot intercept private stuff (never modify source code or bytecode!)
-            allElements.stream()
-                    .filter(it -> it.element().accessModifier() != AccessModifier.PRIVATE)
-                    .forEach(result::add);
-            result.add(TypedElements.DEFAULT_CONSTRUCTOR); // we must intercept construction as well
-        } else {
-            allElements.stream()
-                    .filter(methodMetadata -> hasInterceptTrigger(typeInfo, methodMetadata))
-                    .peek(it -> {
-                        if (it.element().accessModifier() == AccessModifier.PRIVATE) {
-                            throw new CodegenException(typeInfo.typeName()
-                                                               .fqName() + "#" + it.element()
-                                    .elementName() + " is declared "
-                                                               + "as private, but has interceptor trigger "
-                                                               + "annotation declared. "
-                                                               + "This cannot be supported, as we do not modify "
-                                                               + "sources or bytecode.",
-                                                       it.element().originatingElementValue());
-                        }
-                    })
-                    .forEach(result::add);
-        }
-
-        return result;
+        this.trigger = trigger;
     }
 
     /**
@@ -222,7 +177,7 @@ final class Interception {
     private boolean hasDirectInterceptTriggerAnnotation(TypeInfo typeInfo, Annotated element) {
         for (Annotation annotation : element.annotations()) {
             if (interceptionStrategy.ordinal() >= InterceptionStrategy.EXPLICIT.ordinal()) {
-                if (annotation.hasMetaAnnotation(INTERCEPTION_INTERCEPTED)) {
+                if (annotation.hasMetaAnnotation(trigger)) {
                     return true;
                 }
             }

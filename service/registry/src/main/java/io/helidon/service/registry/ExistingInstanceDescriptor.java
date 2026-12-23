@@ -89,8 +89,19 @@ public final class ExistingInstanceDescriptor<T> implements ServiceDescriptor<T>
         return contracts;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @deprecated Use {@link #instantiate(DependencyContext, AspectMetadata)}.
+     */
     @Override
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public Object instantiate(DependencyContext ctx, InterceptionMetadata metadata) {
+        return instance;
+    }
+
+    @Override
+    public Object instantiate(DependencyContext ctx, AspectMetadata metadata) {
         return instance;
     }
 

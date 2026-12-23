@@ -20,10 +20,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import io.helidon.codegen.CodegenException;
 import io.helidon.codegen.CodegenOptions;
-import io.helidon.common.types.Annotation;
 import io.helidon.common.types.TypeInfo;
 import io.helidon.common.types.TypeName;
 import io.helidon.common.types.TypedElementInfo;
@@ -31,6 +31,7 @@ import io.helidon.service.codegen.spi.InjectCodegenObserver;
 import io.helidon.service.codegen.spi.InjectCodegenObserverProvider;
 import io.helidon.service.codegen.spi.RegistryCodegenExtension;
 
+import static io.helidon.service.codegen.ServiceCodegenTypes.ASPECT_EXTERNAL_DELEGATE;
 import static io.helidon.service.codegen.ServiceCodegenTypes.INTERCEPTION_EXTERNAL_DELEGATE;
 import static io.helidon.service.codegen.ServiceCodegenTypes.SERVICE_ANNOTATION_DESCRIBE;
 
@@ -47,9 +48,7 @@ class ServiceExtension implements RegistryCodegenExtension {
                 .toList();
 
         CodegenOptions options = ctx.options();
-        Interception interception = new Interception(ServiceOptions.INTERCEPTION_STRATEGY.value(options));
-
-        this.interceptionSupport = new InterceptionSupport(ctx, interception);
+        this.interceptionSupport = new InterceptionSupport(ctx, ServiceOptions.INTERCEPTION_STRATEGY.value(options));
         this.descriptorCodegen = new ServiceDescriptorCodegen(ctx,
                                                               observers,
                                                               interceptionSupport);
@@ -61,9 +60,7 @@ class ServiceExtension implements RegistryCodegenExtension {
         Collection<TypeInfo> descriptorsRequired = roundCtx.types();
 
         for (TypeInfo typeInfo : descriptorsRequired) {
-            if (typeInfo.hasAnnotation(INTERCEPTION_EXTERNAL_DELEGATE)) {
-                generateInterceptionExternalDelegates(roundCtx, typeInfo);
-            }
+            generateInterceptionExternalDelegates(roundCtx, typeInfo);
             if (typeInfo.hasAnnotation(SERVICE_ANNOTATION_DESCRIBE)) {
                 descriptorCodegen.describe(roundCtx,
                                            typeInfo,
@@ -79,8 +76,12 @@ class ServiceExtension implements RegistryCodegenExtension {
     }
 
     private void generateInterceptionExternalDelegates(RegistryRoundContext roundContext, TypeInfo typeInfo) {
-        Annotation annotation = typeInfo.annotation(INTERCEPTION_EXTERNAL_DELEGATE);
-        List<TypeName> typeNames = annotation.typeValues().orElseGet(List::of);
+        var typeNames = Stream.of(INTERCEPTION_EXTERNAL_DELEGATE, ASPECT_EXTERNAL_DELEGATE)
+                .filter(typeInfo::hasAnnotation)
+                .map(typeInfo::annotation)
+                .flatMap(annotation -> annotation.typeValues().orElseGet(List::of).stream())
+                .distinct()
+                .toList();
 
         for (TypeName typeName : typeNames) {
             TypeInfo delegateType = ctx.typeInfo(typeName)

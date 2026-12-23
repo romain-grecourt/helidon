@@ -35,8 +35,8 @@ import io.helidon.common.types.TypeNames;
 import io.helidon.common.types.TypedElementInfo;
 
 import static io.helidon.codegen.CodegenUtil.toConstantName;
+import static io.helidon.service.codegen.ServiceCodegenTypes.ASPECT_METADATA;
 import static io.helidon.service.codegen.ServiceCodegenTypes.INTERCEPT_INVOKER;
-import static io.helidon.service.codegen.ServiceCodegenTypes.INTERCEPT_METADATA;
 import static io.helidon.service.codegen.ServiceCodegenTypes.LIST_OF_ANNOTATIONS;
 import static io.helidon.service.codegen.ServiceCodegenTypes.SET_OF_QUALIFIERS;
 
@@ -60,12 +60,13 @@ class InterceptedTypeGenerator {
                              TypeName descriptorType,
                              TypeName interceptedType,
                              TypedElementInfo constructor,
-                             List<TypedElements.ElementMeta> interceptedMethods) {
+                             List<TypedElements.ElementMeta> interceptedMethods,
+                             InterceptionPlan plan) {
         this.serviceType = serviceType;
         this.descriptorType = descriptorType;
         this.interceptedType = interceptedType;
         this.constructor = constructor;
-        this.interceptedMethods = MethodDefinition.toDefinitions(ctx, typeInfo, interceptedMethods);
+        this.interceptedMethods = MethodDefinition.toDefinitions(ctx, typeInfo, interceptedMethods, plan);
     }
 
     static void generateElementInfoFields(ClassModel.Builder classModel, List<MethodDefinition> interceptedMethods) {
@@ -232,8 +233,7 @@ class InterceptedTypeGenerator {
             cModel.addContent("this.")
                     .addContent(interceptedMethod.invokerName)
                     .addContent(" = ")
-                    .addContent(interceptMetaName)
-                    .addContentLine(".createInvoker(")
+                    .update(it -> interceptedMethod.invoker().addInvokerCall(it, interceptMetaName))
                     .increaseContentPadding()
                     .addContentLine("this,")
                     .addContent(descriptorName)
@@ -379,7 +379,7 @@ class InterceptedTypeGenerator {
     private void generateConstructor(ClassModel.Builder classModel) {
         classModel.addConstructor(constructor -> constructor
                 .accessModifier(AccessModifier.PACKAGE_PRIVATE)
-                .addParameter(interceptMeta -> interceptMeta.type(INTERCEPT_METADATA)
+                .addParameter(interceptMeta -> interceptMeta.type(ASPECT_METADATA)
                         .name(INTERCEPT_META_PARAM))
                 .addParameter(descriptor -> descriptor.type(descriptorType)
                         .name(SERVICE_DESCRIPTOR_PARAM))
@@ -425,11 +425,13 @@ class InterceptedTypeGenerator {
                             String constantName,
                             String invokerName,
                             boolean isVoid,
-                            Set<TypeName> exceptionTypes) {
+                            Set<TypeName> exceptionTypes,
+                            InvokerCodegen invoker) {
 
         static List<MethodDefinition> toDefinitions(RegistryCodegenContext ctx,
                                                     TypeInfo typeInfo,
-                                                    List<TypedElements.ElementMeta> interceptedMethods) {
+                                                    List<TypedElements.ElementMeta> interceptedMethods,
+                                                    InterceptionPlan plan) {
             List<TypedElements.ElementMeta> sortedMethods = new ArrayList<>(interceptedMethods);
 
             List<MethodDefinition> result = new ArrayList<>();
@@ -446,7 +448,8 @@ class InterceptedTypeGenerator {
                                                 constantName,
                                                 invokerName,
                                                 TypeNames.PRIMITIVE_VOID.equals(typedElementInfo.typeName()),
-                                                typedElementInfo.throwsChecked()));
+                                                typedElementInfo.throwsChecked(),
+                                                plan.invoker(elementMeta)));
             }
             result.sort(Comparator.comparing(o -> o.invokerName));
             return result;

@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import io.helidon.codegen.CodegenException;
 import io.helidon.codegen.CodegenUtil;
@@ -47,6 +48,7 @@ import io.helidon.common.types.TypeNames;
 import io.helidon.service.codegen.DescriptorClassCode;
 import io.helidon.service.codegen.HelidonMetaInfServices;
 import io.helidon.service.metadata.DescriptorMetadata;
+import io.helidon.service.registry.Aspect;
 import io.helidon.service.registry.Dependency;
 import io.helidon.service.registry.Interception;
 import io.helidon.service.registry.Lookup;
@@ -514,11 +516,13 @@ class BindingGenerator {
                                          Set<TypeName> serviceTypes,
                                          Method.Builder method) {
         // find all interceptors and bind them
-        List<ServiceInfo> interceptors =
-                services.all(Lookup.builder()
-                                     .addContract(Interception.Interceptor.class)
-                                     .addQualifier(Qualifier.WILDCARD_NAMED)
-                                     .build());
+        List<ServiceInfo> interceptors = Stream.of(Interception.Interceptor.class, Aspect.Interceptor.class)
+                .flatMap(contract -> services.all(Lookup.builder()
+                                                          .addContract(contract)
+                                                          .addQualifier(Qualifier.WILDCARD_NAMED)
+                                                          .build()).stream())
+                .distinct()
+                .toList();
         method.addContent("binder.interceptors(");
         boolean multiline = interceptors.size() > 2;
         if (multiline) {

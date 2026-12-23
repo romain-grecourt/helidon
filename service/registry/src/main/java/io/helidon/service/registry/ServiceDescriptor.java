@@ -36,9 +36,23 @@ public interface ServiceDescriptor<T> extends ServiceInfo {
      * @param ctx                  dependency context with all dependencies of this service
      * @param interceptionMetadata metadata handler for interception
      * @return a new instance, must be of the type T or a subclass
+     *
+     * @deprecated Use {@link #instantiate(DependencyContext, AspectMetadata)}.
      */
     // we cannot return T, as it does not allow us to correctly handle inheritance
+    @Deprecated(since = "28.0.0", forRemoval = true)
     default Object instantiate(DependencyContext ctx, InterceptionMetadata interceptionMetadata) {
+        return instantiate(ctx, InterceptionMetadata.aspects(interceptionMetadata));
+    }
+
+    /**
+     * Create a new service instance.
+     *
+     * @param ctx dependency context with all dependencies of this service
+     * @param aspectMetadata metadata handler for aspects
+     * @return a new instance, must be of the type T or a subclass
+     */
+    default Object instantiate(DependencyContext ctx, AspectMetadata aspectMetadata) {
         throw new IllegalStateException("Cannot instantiate type " + serviceType().fqName() + ", as it is either abstract,"
                                                 + " or an interface.");
     }
@@ -50,11 +64,50 @@ public interface ServiceDescriptor<T> extends ServiceInfo {
      * @param interceptionMetadata interception metadata to support interception of field injection
      * @param injected             mutable set of already injected methods from subtypes
      * @param instance             instance to update
+     *
+     * @deprecated Use {@link #inject(DependencyContext, AspectMetadata, Set, Object)}.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     default void inject(DependencyContext ctx,
                         InterceptionMetadata interceptionMetadata,
                         Set<String> injected,
                         T instance) {
+        inject(ctx, InterceptionMetadata.aspects(interceptionMetadata), injected, instance);
+    }
+
+    /**
+     * Inject fields and methods.
+     *
+     * @param ctx injection context
+     * @param aspectMetadata metadata handler for aspects
+     * @param injected mutable set of already injected methods from subtypes
+     * @param instance instance to update
+     */
+    default void inject(DependencyContext ctx, AspectMetadata aspectMetadata, Set<String> injected, T instance) {
+    }
+
+    /**
+     * Invoke the direct superclass descriptor's injection entry point.
+     *
+     * @param descriptor the direct superclass descriptor
+     * @param ctx injection context of the service instance
+     * @param aspectMetadata metadata handler for aspects
+     * @param injected mutable set of already injected methods from subtypes
+     * @param instance instance to update
+     * @param <S> superclass type
+     */
+    @Api.Internal
+    static <S> void injectSupertype(ServiceDescriptor<S> descriptor,
+                                    DependencyContext ctx,
+                                    AspectMetadata aspectMetadata,
+                                    Set<String> injected,
+                                    S instance) {
+        if (aspectMetadata instanceof AspectMetadataImpl metadata) {
+            // Use the exact descriptor instance so this bridge cannot redispatch to a subclass.
+            descriptor.inject(ctx, metadata.legacy(), injected, instance);
+        } else {
+            descriptor.inject(ctx, aspectMetadata, injected, instance);
+        }
     }
 
     /**

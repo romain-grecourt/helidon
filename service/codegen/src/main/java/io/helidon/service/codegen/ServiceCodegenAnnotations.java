@@ -18,6 +18,7 @@ package io.helidon.service.codegen;
 
 import io.helidon.common.Api;
 import io.helidon.common.types.Annotation;
+import io.helidon.common.types.TypeName;
 
 import static io.helidon.service.codegen.ServiceCodegenTypes.SERVICE_ANNOTATION_NAMED;
 
@@ -25,6 +26,11 @@ final class ServiceCodegenAnnotations {
     static final Annotation WILDCARD_NAMED = Annotation.create(SERVICE_ANNOTATION_NAMED, "*");
     static final Annotation API_INTERNAL = Annotation.create(Api.Internal.class);
     static final Annotation SUPPRESS_API = Annotation.create(SuppressWarnings.class, Api.SUPPRESS_ALL);
+    static final Annotation DEPRECATED_INTERCEPTION = Annotation.builder()
+            .typeName(TypeName.create(Deprecated.class))
+            .property("since", "28.0.0")
+            .property("forRemoval", true)
+            .build();
 
     private ServiceCodegenAnnotations() {
     }

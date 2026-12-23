@@ -135,7 +135,7 @@ public abstract class ServiceLoader__ServiceDescriptor implements ServiceDescrip
         }
 
         @Override
-        public Object instantiate(DependencyContext ctx, InterceptionMetadata metadata) {
+        public Object instantiate(DependencyContext ctx, AspectMetadata metadata) {
             return provider.get();
         }
 

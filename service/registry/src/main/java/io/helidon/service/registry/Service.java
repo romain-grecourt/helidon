@@ -477,7 +477,7 @@ public final class Service {
      * or through some internal means (such as scheduling).
      * <p>
      * This annotation is required on annotations defining endpoints (i.e. HTTP Method annotations) to enable
-     * {@link io.helidon.service.registry.Interception.EntryPointInterceptor} to work.
+     * {@link io.helidon.service.registry.Aspect.EntryPointInterceptor} to work.
      * <p>
      * This annotation is used by framework developers that need to extend the set of entry points of an
      * application.

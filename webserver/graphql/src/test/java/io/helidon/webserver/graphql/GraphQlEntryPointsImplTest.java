@@ -51,7 +51,7 @@ import static org.mockito.Mockito.when;
 class GraphQlEntryPointsImplTest {
     @Test
     void noInterceptorsUseDataFetcherDirectly() {
-        GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(), List.of());
+        GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(), List.of(), List.of());
         DataFetcher<String> dataFetcher = _ -> "actual";
 
         DataFetcher<?> wrapped = entryPoints.dataFetcher(mock(ServiceDescriptor.class),
@@ -70,7 +70,7 @@ class GraphQlEntryPointsImplTest {
             invocations.incrementAndGet();
             return "wrapped-" + chain.proceed(environment);
         };
-        GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(),
+        GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(), List.of(),
                                                                         List.of(serviceInstance(interceptor)));
 
         DataFetcher<?> wrapped = entryPoints.dataFetcher(mock(ServiceDescriptor.class),
@@ -96,7 +96,7 @@ class GraphQlEntryPointsImplTest {
                 return chain.proceed(args);
             }
         };
-        GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(genericServiceInstance(interceptor)),
+        GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(genericServiceInstance(interceptor)), List.of(),
                                                                         List.of());
 
         DataFetcher<?> wrapped = entryPoints.dataFetcher(mock(ServiceDescriptor.class),
@@ -123,7 +123,7 @@ class GraphQlEntryPointsImplTest {
                 return chain.proceed(args);
             }
         };
-        GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(genericServiceInstance(interceptor)),
+        GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(genericServiceInstance(interceptor)), List.of(),
                                                                         List.of());
         DataFetcher<?> publicFetcher = entryPoints.dataFetcher(mock(ServiceDescriptor.class),
                                                                Set.of(),

@@ -69,6 +69,13 @@ public final class GraphQlEntryPoint {
          * Invocation chain for GraphQL entry point.
          */
         interface Chain extends Interception.Interceptor.Chain<Object> {
+            /**
+             * {@inheritDoc}
+             *
+             * @deprecated Use {@link #proceed(DataFetchingEnvironment)}.
+             *             Scheduled for removal with the legacy chain in Helidon 31.
+             */
+            @Deprecated(since = "28.0.0", forRemoval = true)
             @Override
             default Object proceed(Object[] args) throws Exception {
                 return proceed((DataFetchingEnvironment) args[0]);

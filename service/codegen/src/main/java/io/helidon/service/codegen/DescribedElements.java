@@ -43,7 +43,7 @@ class DescribedElements {
     private final List<TypedElements.ElementMeta> plainElements;
     private final boolean intercepted;
     private final boolean methodIntercepted;
-    private final boolean constructorIntercepted;
+    private final InterceptionPlan interceptionPlan;
 
     private DescribedElements(Set<ElementSignature> interceptedMethods,
                               Set<ElementSignature> plainMethods,
@@ -52,7 +52,7 @@ class DescribedElements {
                               List<TypedElements.ElementMeta> plainElements,
                               boolean isIntercepted,
                               boolean methodsIntercepted,
-                              boolean constructorIntercepted) {
+                              InterceptionPlan interceptionPlan) {
         this.interceptedMethods = interceptedMethods;
         this.plainMethods = plainMethods;
         this.allElements = allElements;
@@ -60,7 +60,7 @@ class DescribedElements {
         this.plainElements = plainElements;
         this.intercepted = isIntercepted;
         this.methodIntercepted = methodsIntercepted;
-        this.constructorIntercepted = constructorIntercepted;
+        this.interceptionPlan = interceptionPlan;
     }
 
     /**
@@ -85,7 +85,8 @@ class DescribedElements {
                 .map(TypedElementInfo::signature)
                 .collect(Collectors.toUnmodifiableSet());
 
-        var intercepted = interception.interception().maybeIntercepted(serviceTypeInfo, all);
+        var plan = interception.analyze(serviceTypeInfo, all);
+        var intercepted = plan.elements();
         var interceptedMethods = intercepted.stream()
                 .map(TypedElements.ElementMeta::element)
                 .filter(ElementInfoPredicates::isMethod)
@@ -102,9 +103,6 @@ class DescribedElements {
         boolean methodsIntercepted = intercepted.stream()
                 .map(TypedElements.ElementMeta::element)
                 .anyMatch(ElementInfoPredicates::isMethod);
-        boolean constructorIntercepted = intercepted.stream()
-                .map(TypedElements.ElementMeta::element)
-                .anyMatch(ElementInfoPredicates::isConstructor);
         boolean isIntercepted = !intercepted.isEmpty();
 
         return new DescribedElements(interceptedMethods,
@@ -114,7 +112,7 @@ class DescribedElements {
                                      plain,
                                      isIntercepted,
                                      methodsIntercepted,
-                                     constructorIntercepted);
+                                     plan);
     }
 
     @Override
@@ -151,7 +149,11 @@ class DescribedElements {
     }
 
     public boolean constructorIntercepted() {
-        return constructorIntercepted;
+        return interceptionPlan.constructorInvoker() != null;
+    }
+
+    InterceptionPlan interceptionPlan() {
+        return interceptionPlan;
     }
 
 }

@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import io.helidon.codegen.CodegenException;
 import io.helidon.codegen.CodegenOptions;
@@ -62,6 +63,9 @@ import io.helidon.service.codegen.spi.InjectCodegenObserver;
 
 import static io.helidon.codegen.CodegenUtil.toConstantName;
 import static io.helidon.service.codegen.CodegenHelper.annotationsField;
+import static io.helidon.service.codegen.ServiceCodegenTypes.ASPECT_DELEGATE;
+import static io.helidon.service.codegen.ServiceCodegenTypes.ASPECT_EXTERNAL_DELEGATE;
+import static io.helidon.service.codegen.ServiceCodegenTypes.ASPECT_METADATA;
 import static io.helidon.service.codegen.ServiceCodegenTypes.BUILDER_BLUEPRINT;
 import static io.helidon.service.codegen.ServiceCodegenTypes.DEPENDENCY_CARDINALITY;
 import static io.helidon.service.codegen.ServiceCodegenTypes.GENERIC_T_TYPE;
@@ -140,10 +144,9 @@ public class ServiceDescriptorCodegen {
      * @return a new codegen instance
      */
     public static ServiceDescriptorCodegen create(RegistryCodegenContext ctx) {
-        Interception interception = new Interception(InterceptionStrategy.NONE);
         return new ServiceDescriptorCodegen(ctx,
                                             List.of(),
-                                            new InterceptionSupport(ctx, interception));
+                                            new InterceptionSupport(ctx, InterceptionStrategy.NONE));
     }
 
     /**
@@ -295,6 +298,7 @@ public class ServiceDescriptorCodegen {
         isAbstractMethod(classModel, service);
         instantiateMethod(classModel, service, params);
         injectMethod(classModel, service, params, methods);
+        legacyDescriptorBridges(roundCtx, classModel, service, params, methods);
         postConstructMethod(classModel, service);
         preDestroyMethod(classModel, service);
         weightMethod(classModel, service);
@@ -1686,6 +1690,70 @@ public class ServiceDescriptorCodegen {
         }
     }
 
+    private void legacyDescriptorBridges(RegistryRoundContext roundContext,
+                                         ClassModel.Builder classModel,
+                                         DescribedService service,
+                                         List<ParamDefinition> params,
+                                         List<MethodDefinition> methods) {
+        if (!service.superType().present()) {
+            return;
+        }
+        TypeName parentDescriptor = service.superType().descriptorType().genericTypeName();
+        if (roundContext.generatedType(parentDescriptor).isPresent()) {
+            return;
+        }
+        var parent = ctx.typeInfo(parentDescriptor);
+        boolean legacyParent = false;
+        while (parent.isPresent()) {
+            TypeInfo type = parent.get();
+            legacyParent = type.elementInfo().stream()
+                    .filter(it -> it.kind() == ElementKind.METHOD
+                            && (it.elementName().equals("instantiate") || it.elementName().equals("inject")))
+                    .map(TypedElementInfo::parameterArguments)
+                    .anyMatch(parameters -> parameters.size() > 1 && parameters.get(1).typeName().equals(INTERCEPT_METADATA));
+            if (legacyParent) {
+                break;
+            }
+            parent = type.superTypeInfo();
+        }
+        if (!legacyParent) {
+            return;
+        }
+
+        // A pre-existing superclass override would otherwise hide the ServiceDescriptor default bridge.
+        if (!service.serviceDescriptor().isAbstract()) {
+            classModel.addMethod(method -> method.addAnnotation(Annotations.OVERRIDE)
+                    .addAnnotation(ServiceCodegenAnnotations.DEPRECATED_INTERCEPTION)
+                    .javadoc(Javadoc.builder()
+                                     .add("{@inheritDoc}")
+                                     .deprecation("Use the overload that accepts {@code AspectMetadata}.")
+                                     .build())
+                    .returnType(service.serviceDescriptor().typeName())
+                    .name("instantiate")
+                    .addParameter(ctxParam -> ctxParam.type(ServiceCodegenTypes.SERVICE_DEPENDENCY_CONTEXT).name("ctx"))
+                    .addParameter(legacy -> legacy.type(INTERCEPT_METADATA).name("legacy"))
+                    .addContent("return instantiate(ctx, ")
+                    .addContent(INTERCEPT_METADATA)
+                    .addContentLine(".aspects(legacy));"));
+        }
+        if (!methods.isEmpty() || params.stream().anyMatch(it -> it.kind() == ElementKind.FIELD)) {
+            classModel.addMethod(method -> method.addAnnotation(Annotations.OVERRIDE)
+                    .addAnnotation(ServiceCodegenAnnotations.DEPRECATED_INTERCEPTION)
+                    .javadoc(Javadoc.builder()
+                                     .add("{@inheritDoc}")
+                                     .deprecation("Use the overload that accepts {@code AspectMetadata}.")
+                                     .build())
+                    .name("inject")
+                    .addParameter(ctxParam -> ctxParam.type(ServiceCodegenTypes.SERVICE_DEPENDENCY_CONTEXT).name("ctx"))
+                    .addParameter(legacy -> legacy.type(INTERCEPT_METADATA).name("legacy"))
+                    .addParameter(injected -> injected.type(SET_OF_STRINGS).name("injected"))
+                    .addParameter(instance -> instance.type(GENERIC_T_TYPE).name("instance"))
+                    .addContent("inject(ctx, ")
+                    .addContent(INTERCEPT_METADATA)
+                    .addContentLine(".aspects(legacy), injected, instance);"));
+        }
+    }
+
     private void instantiateMethod(ClassModel.Builder classModel,
                                    DescribedService service,
                                    List<ParamDefinition> params) {
@@ -1694,7 +1762,7 @@ public class ServiceDescriptorCodegen {
             return;
         }
 
-        // T instantiate(InjectionContext ctx__helidonInject, InterceptionMetadata interceptMeta__helidonInject)
+        // T instantiate(DependencyContext ctx, AspectMetadata metadata)
         var elements = serviceDescriptor.elements();
         TypeName toInstantiate = elements.methodsIntercepted()
                 ? interceptedTypeName(serviceDescriptor.typeName())
@@ -1705,11 +1773,11 @@ public class ServiceDescriptorCodegen {
                 .name("instantiate")
                 .addParameter(ctxParam -> ctxParam.type(ServiceCodegenTypes.SERVICE_DEPENDENCY_CONTEXT)
                         .name("ctx__helidonInject"))
-                .addParameter(interceptMeta -> interceptMeta.type(INTERCEPT_METADATA)
+                .addParameter(interceptMeta -> interceptMeta.type(ASPECT_METADATA)
                         .name("interceptMeta__helidonInject"))
                 .update(it -> {
                     if (elements.constructorIntercepted()) {
-                        createInstantiateInterceptBody(it, params);
+                        createInstantiateInterceptBody(it, params, elements.interceptionPlan().constructorInvoker());
                     } else {
                         createInstantiateBody(toInstantiate, it, params, elements.methodsIntercepted());
                     }
@@ -1719,7 +1787,7 @@ public class ServiceDescriptorCodegen {
             classModel.addMethod(method -> method.returnType(serviceDescriptor.typeName())
                     .name("doInstantiate")
                     .accessModifier(AccessModifier.PRIVATE)
-                    .addParameter(interceptMeta -> interceptMeta.type(INTERCEPT_METADATA)
+                    .addParameter(interceptMeta -> interceptMeta.type(ASPECT_METADATA)
                             .name("interceptMeta"))
                     .addParameter(ctrParams -> ctrParams.type(TypeName.create("Object..."))
                             .name("params"))
@@ -1728,14 +1796,17 @@ public class ServiceDescriptorCodegen {
     }
 
     private void createInstantiateInterceptBody(Method.Builder method,
-                                                List<ParamDefinition> params) {
+                                                List<ParamDefinition> params,
+                                                InvokerCodegen invoker) {
         List<ParamDefinition> constructorParams = declareCtrParamsAndGetThem(method, params);
 
         method.addContentLine("try {")
-                .addContentLine("return interceptMeta__helidonInject.createInvoker(this,")
+                .addContent("return ")
+                .update(it -> invoker.addInvokerCall(it, "interceptMeta__helidonInject"))
                 .increaseContentPadding()
                 .increaseContentPadding()
                 .increaseContentPadding()
+                .addContentLine("this,")
                 .addContentLine("QUALIFIERS,")
                 .addContentLine("ANNOTATIONS,")
                 .addContentLine("CTOR_ELEMENT,")
@@ -1880,26 +1951,24 @@ public class ServiceDescriptorCodegen {
                 .name("inject")
                 .addParameter(ctxParam -> ctxParam.type(ServiceCodegenTypes.SERVICE_DEPENDENCY_CONTEXT)
                         .name("ctx__helidonInject"))
-                .addParameter(interceptMeta -> interceptMeta.type(INTERCEPT_METADATA)
+                .addParameter(interceptMeta -> interceptMeta.type(ASPECT_METADATA)
                         .name("interceptMeta__helidonInject"))
                 .addParameter(injectedParam -> injectedParam.type(SET_OF_STRINGS)
                         .name("injected__helidonInject"))
                 .addParameter(instanceParam -> instanceParam.type(GENERIC_T_TYPE)
                         .name("instance__helidonInject"))
                 .update(it -> createInjectBody(it,
-                                               service.superType().present(),
+                                               service.superType(),
                                                methods,
                                                fields,
-                                               service.serviceDescriptor().elements().intercepted(),
-                                               service.serviceDescriptor().elements().interceptedElements())));
+                                               service.serviceDescriptor().elements().interceptionPlan())));
     }
 
     private void createInjectBody(Method.Builder methodBuilder,
-                                  boolean hasSuperType,
+                                  ServiceSuperType superType,
                                   List<MethodDefinition> methods,
                                   List<ParamDefinition> fields,
-                                  boolean canIntercept,
-                                  List<TypedElements.ElementMeta> maybeIntercepted) {
+                                  InterceptionPlan plan) {
 
         boolean hasGenericType = methods.stream()
                 .flatMap(it -> it.params().stream())
@@ -1923,10 +1992,16 @@ public class ServiceDescriptorCodegen {
         }
         methodBuilder.addContentLine("");
 
-        if (hasSuperType) {
-            // must be done at the very end, so the same method is not injected first in the supertype
-            methodBuilder.addContentLine("super.inject(ctx__helidonInject, interceptMeta__helidonInject, "
-                                                 + "injected__helidonInject, instance__helidonInject);");
+        if (superType.present()) {
+            // Mark the subtype's injection points before invoking the superclass descriptor.
+            methodBuilder.addContent(ServiceCodegenTypes.SERVICE_DESCRIPTOR)
+                    .addContent(".injectSupertype(")
+                    .addContent(superType.descriptorType().genericTypeName())
+                    .addContentLine(".INSTANCE,")
+                    .increaseContentPadding()
+                    .addContentLine("ctx__helidonInject, interceptMeta__helidonInject, "
+                                            + "injected__helidonInject, instance__helidonInject);")
+                    .decreaseContentPadding();
             methodBuilder.addContentLine("");
         }
 
@@ -1937,7 +2012,7 @@ public class ServiceDescriptorCodegen {
             /*
             instance.myField  = ctx__helidonInject(IP_PARAM_X)
              */
-            injectFieldBody(methodBuilder, field, canIntercept, maybeIntercepted);
+            injectFieldBody(methodBuilder, field, plan.invoker(field.elementInfo()));
         }
 
         if (!fields.isEmpty()) {
@@ -1994,9 +2069,8 @@ public class ServiceDescriptorCodegen {
 
     private void injectFieldBody(Method.Builder methodBuilder,
                                  ParamDefinition field,
-                                 boolean canIntercept,
-                                 List<TypedElements.ElementMeta> maybeIntercepted) {
-        if (canIntercept && isIntercepted(maybeIntercepted, field.elementInfo())) {
+                                 InvokerCodegen invoker) {
+        if (invoker != null) {
             methodBuilder.addContentLine(field.declaredType().resolvedName() + " "
                                                  + field.ipParamName()
                                                  + " = ctx__helidonInject.dependency(" + field.constantName() + ");");
@@ -2016,9 +2090,11 @@ public class ServiceDescriptorCodegen {
             methodBuilder.addContent(invokerType)
                     .addContent(" ")
                     .addContent(invokerName)
-                    .addContentLine(" = interceptMeta__helidonInject.createInvoker(instance__helidonInject, ")
+                    .addContent(" = ")
+                    .update(it -> invoker.addInvokerCall(it, "interceptMeta__helidonInject"))
                     .increaseContentPadding()
                     .increaseContentPadding()
+                    .addContentLine("instance__helidonInject,")
                     .addContentLine("INSTANCE,")
                     .addContentLine("QUALIFIERS,")
                     .addContentLine("ANNOTATIONS,")
@@ -2293,14 +2369,15 @@ public class ServiceDescriptorCodegen {
             return true;
         }
         // it is itself marked as a delegate
-        if (providedType.hasAnnotation(INTERCEPTION_DELEGATE)) {
+        if (providedType.hasAnnotation(INTERCEPTION_DELEGATE) || providedType.hasAnnotation(ASPECT_DELEGATE)) {
             return true;
         }
         // only if marked as external delegate
-        return providerType.hasAnnotation(INTERCEPTION_EXTERNAL_DELEGATE)
-                && providerType.annotation(INTERCEPTION_EXTERNAL_DELEGATE)
-                .typeValue().map(it -> providedType.typeName().equals(it))
-                .orElse(false);
+        return Stream.of(INTERCEPTION_EXTERNAL_DELEGATE, ASPECT_EXTERNAL_DELEGATE)
+                .filter(providerType::hasAnnotation)
+                .map(providerType::annotation)
+                .flatMap(annotation -> annotation.typeValues().orElseGet(List::of).stream())
+                .anyMatch(providedType.typeName()::equals);
     }
 
     private void generateDelegationService(RegistryRoundContext roundContext,
@@ -2339,7 +2416,7 @@ public class ServiceDescriptorCodegen {
                 .forEach(classModel::addAnnotation);
 
         classModel.addField(interceptMeta -> interceptMeta
-                .type(INTERCEPT_METADATA)
+                .type(ASPECT_METADATA)
                 .name("interceptMeta")
                 .isFinal(true)
                 .accessModifier(AccessModifier.PRIVATE));
@@ -2357,7 +2434,7 @@ public class ServiceDescriptorCodegen {
                         .type(typeName)
                         .name("delegate"))
                 .addParameter(interceptMeta -> interceptMeta
-                        .type(INTERCEPT_METADATA)
+                        .type(ASPECT_METADATA)
                         .name("interceptMeta"))
                 .addContent("super(")
                 .update(it -> factoryDelegate(it, service))
@@ -2374,6 +2451,8 @@ public class ServiceDescriptorCodegen {
                                                                        "super"))
         );
 
+        boolean legacyDelegate = roundContext.generatedType(delegateType).isEmpty()
+                && ctx.typeInfo(delegateType).filter(it -> !supportsAspectDelegate(it)).isPresent();
         classModel.addMethod(wrap -> wrap
                 .addAnnotation(Annotations.OVERRIDE)
                 .accessModifier(AccessModifier.PROTECTED)
@@ -2387,7 +2466,13 @@ public class ServiceDescriptorCodegen {
                 .addContentLine(".create(")
                 .increaseContentPadding()
                 .increaseContentPadding()
-                .addContentLine("interceptMeta,")
+                .update(it -> {
+                    if (legacyDelegate) {
+                        it.addContent(INTERCEPT_METADATA).addContentLine(".legacy(interceptMeta),");
+                    } else {
+                        it.addContentLine("interceptMeta,");
+                    }
+                })
                 .addContent(descriptorType)
                 .addContentLine(".INSTANCE,")
                 .addContentLine("instance);")
@@ -2399,6 +2484,13 @@ public class ServiceDescriptorCodegen {
                                       classModel,
                                       typeName,
                                       service.serviceDescriptor().typeInfo().originatingElementValue());
+    }
+
+    private static boolean supportsAspectDelegate(TypeInfo type) {
+        return type.elementInfo().stream()
+                .filter(it -> it.kind() == ElementKind.METHOD && it.elementName().equals("create"))
+                .map(TypedElementInfo::parameterArguments)
+                .anyMatch(parameters -> !parameters.isEmpty() && parameters.getFirst().typeName().equals(ASPECT_METADATA));
     }
 
     private List<Annotation> serviceOrderAnnotations(TypeInfo typeInfo) {
@@ -2729,7 +2821,7 @@ public class ServiceDescriptorCodegen {
                                 .interceptedElements()
                                 .stream()
                                 .filter(it -> it.element().kind() == ElementKind.METHOD)
-                                .toList());
+                                .toList(), service.serviceDescriptor().elements().interceptionPlan());
     }
 
     private boolean factoryMethodCustomized(DescribedService service, String factoryMethodName, TypeName... parameterTypes) {
@@ -2925,7 +3017,8 @@ public class ServiceDescriptorCodegen {
                                                              .interceptedElements()
                                                              .stream()
                                                              .filter(it -> it.element().kind() == ElementKind.METHOD)
-                                                             .toList());
+                                                             .toList(),
+                                                     service.serviceDescriptor().elements().interceptionPlan());
 
         roundContext.addGeneratedType(interceptedType,
                                       generator.generate(),

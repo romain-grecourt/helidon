@@ -38,7 +38,7 @@ class HttpEntryPointsImplTest {
     @Test
     void entryPointInterceptorsDoNotCreateProtocolUpgradePolicyHandler() {
         HttpEntryPoint.Interceptor interceptor = (ctx, chain, request, response) -> chain.proceed(request, response);
-        HttpEntryPointsImpl entryPoints = new HttpEntryPointsImpl(List.of(),
+        HttpEntryPointsImpl entryPoints = new HttpEntryPointsImpl(List.of(), List.of(),
                                                                  List.of(serviceInstance(interceptor)),
                                                                  List.of());
 
@@ -53,7 +53,7 @@ class HttpEntryPointsImplTest {
 
     @Test
     void noInterceptorsUseEndpointHandlerDirectly() {
-        HttpEntryPointsImpl entryPoints = new HttpEntryPointsImpl(List.of(), List.of(), List.of());
+        HttpEntryPointsImpl entryPoints = new HttpEntryPointsImpl(List.of(), List.of(), List.of(), List.of());
 
         Handler handler = entryPoints.handler(mock(ServiceDescriptor.class),
                                              Set.of(),
@@ -77,7 +77,7 @@ class HttpEntryPointsImplTest {
             authorizationInvocations.incrementAndGet();
             chain.proceed(request, response);
         };
-        HttpEntryPointsImpl entryPoints = new HttpEntryPointsImpl(List.of(),
+        HttpEntryPointsImpl entryPoints = new HttpEntryPointsImpl(List.of(), List.of(),
                                                                  List.of(serviceInstance(entryPointInterceptor)),
                                                                  List.of(serviceInstance(authorizationInterceptor)));
         Handler endpoint = (req, res) -> endpointInvocations.incrementAndGet();

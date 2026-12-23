@@ -97,7 +97,7 @@ class CoreServiceRegistry implements ServiceRegistry, Scopes {
     private final Bindings bindings;
     private final boolean allowLateBinding;
 
-    private Map<ServiceInfo, ServiceManager<Interception.Interceptor>> interceptors;
+    private Map<ServiceInfo, ServiceManager<?>> interceptors;
 
     @SuppressWarnings("unchecked")
     CoreServiceRegistry(ServiceRegistryConfig config,
@@ -125,10 +125,12 @@ class CoreServiceRegistry implements ServiceRegistry, Scopes {
         explicitInstances.put(Scopes__ServiceDescriptor.INSTANCE, this);
         explicitInstances.put(ServiceRegistry__ServiceDescriptor.INSTANCE, this);
         explicitInstances.put(InterceptionMetadata__ServiceDescriptor.INSTANCE, interceptionMetadata);
+        explicitInstances.put(AspectMetadata__ServiceDescriptor.INSTANCE, InterceptionMetadata.aspects(interceptionMetadata));
         // nobody can replace these
         accessed(Scopes__ServiceDescriptor.INSTANCE);
         accessed(ServiceRegistry__ServiceDescriptor.INSTANCE);
         accessed(InterceptionMetadata__ServiceDescriptor.INSTANCE);
+        accessed(AspectMetadata__ServiceDescriptor.INSTANCE);
 
         this.cacheEnabled = config.lookupCacheEnabled();
         this.cache = cacheEnabled ? LruCache.create(config.lookupCacheSize()) : null;
@@ -819,11 +821,11 @@ class CoreServiceRegistry implements ServiceRegistry, Scopes {
         return result;
     }
 
-    List<ServiceManager<Interception.Interceptor>> interceptors() {
+    <T> List<ServiceManager<T>> interceptors(Class<T> contract) {
         try {
             stateReadLock.lock();
             if (interceptors != null) {
-                return List.copyOf(interceptors.values());
+                return interceptorsFor(contract);
             }
         } finally {
             stateReadLock.unlock();
@@ -831,21 +833,33 @@ class CoreServiceRegistry implements ServiceRegistry, Scopes {
         try {
             stateWriteLock.lock();
             if (interceptors == null) {
-                // we must preserve the order of services, as they are weight ordered!
                 this.interceptors = new LinkedHashMap<>();
-                List<ServiceManager<Interception.Interceptor>> serviceManagers =
-                        lookupManagers(Lookup.builder()
-                                               .addContract(Interception.Interceptor.class)
-                                               .addQualifier(Qualifier.WILDCARD_NAMED)
-                                               .build());
-                for (ServiceManager<Interception.Interceptor> serviceManager : serviceManagers) {
-                    this.interceptors.put(serviceManager.descriptor(), serviceManager);
-                }
+                discoverInterceptors(Interception.Interceptor.class);
+                discoverInterceptors(Aspect.Interceptor.class);
             }
-            return List.copyOf(interceptors.values());
+            return interceptorsFor(contract);
         } finally {
             stateWriteLock.unlock();
         }
+    }
+
+    private void discoverInterceptors(Class<?> contract) {
+        var managers = lookupManagers(Lookup.builder()
+                                              .addContract(contract)
+                                              .addQualifier(Qualifier.WILDCARD_NAMED)
+                                              .build());
+        for (var manager : managers) {
+            interceptors.put(manager.descriptor(), manager);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> List<ServiceManager<T>> interceptorsFor(Class<T> contract) {
+        ResolvedType type = ResolvedType.create(contract);
+        return interceptors.values().stream()
+                .filter(manager -> manager.descriptor().contracts().contains(type))
+                .map(manager -> (ServiceManager<T>) manager)
+                .toList();
     }
 
     void ensureInjectionPlans() {

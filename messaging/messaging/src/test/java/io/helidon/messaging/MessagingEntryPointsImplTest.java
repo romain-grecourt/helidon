@@ -65,7 +65,7 @@ class MessagingEntryPointsImplTest {
 
     @Test
     void validatesFactoryArgumentsWithoutInterceptors() {
-        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of());
+        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(), List.of());
         MessagingEntryPoint.Handler<Object> handler = (_, message) -> Optional.of(message);
         MessagingEntryPoint.BatchHandler<Object> batchHandler = (_, _) -> { };
 
@@ -86,7 +86,7 @@ class MessagingEntryPointsImplTest {
     @Test
     void invokesGenericEntryPointInterceptorWithOriginalMetadata() throws Exception {
         RecordingInterceptor interceptor = new RecordingInterceptor();
-        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)));
+        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)), List.of());
         Object service = new Object();
         Message<String> message = Message.create("test");
 
@@ -127,7 +127,7 @@ class MessagingEntryPointsImplTest {
                 throw expected;
             }
         };
-        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)));
+        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)), List.of());
         MessagingEntryPoint.Handler<Object> handler = entryPoints.handler(
                 DESCRIPTOR,
                 List.of(),
@@ -143,7 +143,7 @@ class MessagingEntryPointsImplTest {
     @Test
     void interceptsACompleteImmutableBatchExactlyOnce() throws Exception {
         RecordingInterceptor interceptor = new RecordingInterceptor();
-        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)));
+        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)), List.of());
         Object service = new Object();
         AtomicInteger handlerInvocations = new AtomicInteger();
         AtomicReference<Object> receivedService = new AtomicReference<>();
@@ -184,7 +184,7 @@ class MessagingEntryPointsImplTest {
                 throw expected;
             }
         };
-        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)));
+        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)), List.of());
         MessagingEntryPoint.BatchHandler<Object> handler = entryPoints.batchHandler(
                 DESCRIPTOR,
                 List.of(),
@@ -218,7 +218,7 @@ class MessagingEntryPointsImplTest {
                 return chain.proceed(arguments);
             }
         };
-        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)));
+        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)), List.of());
         AtomicReference<MessageBatch<?>> received = new AtomicReference<>();
 
         entryPoints.batchHandler(DESCRIPTOR,
@@ -251,7 +251,7 @@ class MessagingEntryPointsImplTest {
                 }
             }
         };
-        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)));
+        MessagingEntryPointsImpl entryPoints = new MessagingEntryPointsImpl(List.of(serviceInstance(interceptor)), List.of());
         MessagingEntryPoint.Handler<Object> handler = entryPoints.handler(
                 DESCRIPTOR,
                 List.of(),

@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * Handles the invocation of {@link Interception.Interceptor} methods.
+ * Handles the invocation of service interceptors.
  * Note that upon a successful call to the
  * {@link Interception.Interceptor.Chain#proceed(Object[])}
  * or to the ultimate target, the invocation will be prevented from being executed again.
@@ -30,20 +30,20 @@ import java.util.function.Supplier;
  * @param <V> the invocation type
  * @see io.helidon.service.registry.InterceptionContext
  */
-class Invocation<V> implements Interception.Interceptor.Chain<V> {
+class Invocation<V> {
     private final InterceptionContext ctx;
-    private final List<Supplier<Interception.Interceptor>> interceptors;
+    private final List<Supplier<Step<V>>> interceptors;
     private final Set<Class<? extends Throwable>> checkedExceptions;
     private int interceptorPos;
     private InterceptionInvoker<V> call;
 
     private Invocation(InterceptionContext ctx,
-                       List<Supplier<Interception.Interceptor>> interceptors,
+                       List<Supplier<Step<V>>> interceptors,
                        InterceptionInvoker<V> call,
                        Set<Class<? extends Throwable>> checkedExceptions) {
         this.ctx = ctx;
         this.call = call;
-        this.interceptors = List.copyOf(interceptors);
+        this.interceptors = interceptors;
         this.checkedExceptions = checkedExceptions;
     }
 
@@ -59,9 +59,8 @@ class Invocation<V> implements Interception.Interceptor.Chain<V> {
      * @throws io.helidon.service.registry.InterceptionException if there are errors during invocation chain processing
      * @throws Exception                                         any checked exception declared by the method itself
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
     static <V> V invokeInterception(InterceptionContext ctx,
-                                    List<? extends Supplier<Interception.Interceptor>> interceptors,
+                                    List<Supplier<Step<V>>> interceptors,
                                     InterceptionInvoker<V> call,
                                     Object[] args,
                                     Set<Class<? extends Throwable>> checkedExceptions) throws Exception {
@@ -80,7 +79,7 @@ class Invocation<V> implements Interception.Interceptor.Chain<V> {
                 throw new InterceptionException("Error in interceptor chain processing", t, true);
             }
         } else {
-            return (V) new Invocation(ctx, interceptors, call, checkedExceptions).proceed(args);
+            return new Invocation<>(ctx, interceptors, call, checkedExceptions).proceed(args);
         }
     }
 
@@ -89,18 +88,16 @@ class Invocation<V> implements Interception.Interceptor.Chain<V> {
         return String.valueOf(ctx.elementInfo());
     }
 
-    @Override
-    public V proceed(Object... args) throws Exception {
+    private V proceed(Object[] args) throws Exception {
         if (this.call == null) {
             throw new InterceptionException("Duplicate invocation, or unknown call type: " + this, true);
         }
 
         if (interceptorPos < interceptors.size()) {
-            Supplier<Interception.Interceptor> interceptorProvider = interceptors.get(interceptorPos);
-            Interception.Interceptor interceptor = interceptorProvider.get();
+            Step<V> interceptor = interceptors.get(interceptorPos).get();
             interceptorPos++;
             try {
-                return interceptor.proceed(ctx, this, args);
+                return interceptor.proceed(ctx, this::proceed, args);
             } catch (RuntimeException e) {
                 interceptorPos--;
                 throw e;
@@ -154,5 +151,15 @@ class Invocation<V> implements Interception.Interceptor.Chain<V> {
             }
         }
         return false;
+    }
+
+    @FunctionalInterface
+    interface Step<V> {
+        V proceed(InterceptionContext ctx, Next<V> chain, Object[] args) throws Exception;
+    }
+
+    @FunctionalInterface
+    interface Next<V> {
+        V proceed(Object[] args) throws Exception;
     }
 }

@@ -72,6 +72,13 @@ public class GrpcEntryPoint {
          * @param <RespT> response type
          */
         interface Chain<ReqT, RespT> extends Interception.Interceptor.Chain<ServerCall.Listener<ReqT>> {
+            /**
+             * {@inheritDoc}
+             *
+             * @deprecated Use {@link #proceed(ServerCall, Metadata)}.
+             *             Scheduled for removal with the legacy chain in Helidon 31.
+             */
+            @Deprecated(since = "28.0.0", forRemoval = true)
             @Override
             @SuppressWarnings("unchecked")
             default ServerCall.Listener<ReqT> proceed(Object[] args) throws Exception {

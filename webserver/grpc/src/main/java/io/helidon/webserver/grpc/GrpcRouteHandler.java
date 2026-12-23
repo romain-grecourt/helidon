@@ -128,12 +128,18 @@ class GrpcRouteHandler<ReqT, ResT> extends GrpcRoute {
                                                                            ServerMethodDefinition<?, ?> method,
                                                                            WeightedBag<ServerInterceptor> interceptors) {
         ServerServiceDefinition definition = service.bindService();
-        String path = definition.getServiceDescriptor().getName() + "/"
-                + method.getMethodDescriptor().getBareMethodName();
+        String methodName = method.getMethodDescriptor().getBareMethodName();
+        String path = definition.getServiceDescriptor().getName() + "/" + methodName;
+        GrpcServiceDescriptor descriptor = service instanceof BindableServiceImpl svc ? svc.serviceDescriptor() : null;
+        var methodDescriptor = descriptor == null ? null : descriptor.method(methodName);
+        if (methodDescriptor != null && !methodDescriptor.interceptors().isEmpty()) {
+            interceptors = interceptors.copyMe();
+            interceptors.merge(methodDescriptor.interceptors());
+        }
         ServerCallHandler<ReqT, ResT> callHandler = GrpcInterceptorUtil.interceptHandler(
                 (ServerCallHandler<ReqT, ResT>) method.getServerCallHandler(),
                 interceptors,
-                service instanceof BindableServiceImpl svc ? svc.serviceDescriptor() : null);
+                descriptor);
         return new GrpcRouteHandler<>((MethodDescriptor<ReqT, ResT>) method.getMethodDescriptor(),
                                       PathMatchers.exact(path),
                                       callHandler,

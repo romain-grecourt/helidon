@@ -277,27 +277,60 @@ public final class ServiceCodegenTypes {
             TypeName.create("io.helidon.service.registry.InterceptionContext");
     /**
      * {@link io.helidon.common.types.TypeName} for {@code io.helidon.service.registry.Interception.Interceptor.Chain}.
+     *
+     * @deprecated Use the {@code Aspect.Interceptor.Chain} type.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public static final TypeName INTERCEPTION_CHAIN =
             TypeName.create("io.helidon.service.registry.Interception.Interceptor.Chain");
 
     /**
-     * {@link io.helidon.common.types.TypeName} for {@code io.helidon.service.registry.Interception.Intercepted}.
+     * Type name of {@code AspectMetadata}.
      */
+    public static final TypeName ASPECT_METADATA = TypeName.create("io.helidon.service.registry.AspectMetadata");
+    /**
+     * Type name of the {@code Aspect.Intercepted} meta-annotation.
+     */
+    public static final TypeName ASPECT_INTERCEPTED = TypeName.create("io.helidon.service.registry.Aspect.Intercepted");
+    /**
+     * Type name of the {@code Aspect.Delegate} annotation.
+     */
+    public static final TypeName ASPECT_DELEGATE = TypeName.create("io.helidon.service.registry.Aspect.Delegate");
+    /**
+     * Type name of the {@code Aspect.ExternalDelegate} annotation.
+     */
+    public static final TypeName ASPECT_EXTERNAL_DELEGATE =
+            TypeName.create("io.helidon.service.registry.Aspect.ExternalDelegate");
+
+    /**
+     * {@link io.helidon.common.types.TypeName} for {@code io.helidon.service.registry.Interception.Intercepted}.
+     *
+     * @deprecated Use {@link #ASPECT_INTERCEPTED}.
+     */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public static final TypeName INTERCEPTION_INTERCEPTED =
             TypeName.create("io.helidon.service.registry.Interception.Intercepted");
     /**
      * {@link io.helidon.common.types.TypeName} for {@code io.helidon.service.registry.Interception.ElementInterceptor}.
+     *
+     * @deprecated Use the {@code AspectSupport.ElementInterceptor} type.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public static final TypeName INTERCEPTION_ELEMENT_INTERCEPTOR =
             TypeName.create("io.helidon.service.registry.Interception.ElementInterceptor");
     /**
      * {@link io.helidon.common.types.TypeName} for {@code io.helidon.service.registry.Interception.Delegate}.
+     *
+     * @deprecated Use {@link #ASPECT_DELEGATE}.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public static final TypeName INTERCEPTION_DELEGATE = TypeName.create("io.helidon.service.registry.Interception.Delegate");
     /**
      * {@link io.helidon.common.types.TypeName} for {@code io.helidon.service.registry.Interception.ExternalDelegates}.
+     *
+     * @deprecated Use {@link #ASPECT_EXTERNAL_DELEGATE}.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public static final TypeName INTERCEPTION_EXTERNAL_DELEGATE =
             TypeName.create("io.helidon.service.registry.Interception.ExternalDelegate");
     /**
@@ -307,7 +340,10 @@ public final class ServiceCodegenTypes {
             TypeName.create("io.helidon.service.registry.InterceptionException");
     /**
      * {@link io.helidon.common.types.TypeName} for {@code io.helidon.service.registry.InterceptionMetadata}.
+     *
+     * @deprecated Use {@link #ASPECT_METADATA}.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public static final TypeName INTERCEPT_METADATA = TypeName.create(
             "io.helidon.service.registry.InterceptionMetadata");
     /**

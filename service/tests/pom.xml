@@ -51,6 +51,7 @@
         <module>service-lifecycle</module>
         <module>scopes</module>
         <module>interception</module>
+        <module>aspect</module>
         <module>qualified-providers</module>
         <module>stacking</module>
         <module>toolbox</module>

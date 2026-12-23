@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2026 Oracle and/or its affiliates.
+ * Copyright (c) 2026 Oracle and/or its affiliates.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,155 +16,52 @@
 
 package io.helidon.service.registry;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
-import java.util.function.Supplier;
 
 import io.helidon.common.types.Annotation;
-import io.helidon.common.types.ResolvedType;
 import io.helidon.common.types.TypedElementInfo;
-import io.helidon.service.registry.ServiceSupplies.ServiceSupply;
 
-class InterceptionMetadataImpl implements InterceptionMetadata {
-    private static final ResolvedType ELEMENT_INTERCEPTOR = ResolvedType.create(Interception.ElementInterceptor.class);
+final class InterceptionMetadataImpl extends InterceptorInvokers implements InterceptionMetadata {
+    private static final InterceptionMetadata NOOP = new MetadataView(List.of());
 
-    private final CoreServiceRegistry registry;
+    private final AspectMetadata aspects;
+    private final InterceptionMetadata combined;
 
-    private InterceptionMetadataImpl(CoreServiceRegistry registry) {
-        this.registry = registry;
+    private InterceptionMetadataImpl(InterceptorProvider<Interception.Interceptor> legacyProvider,
+                                     InterceptorProvider<Aspect.Interceptor> aspectProvider) {
+        super(List.of(legacyProvider));
+        this.aspects = new AspectMetadataImpl(this, List.of(aspectProvider));
+        this.combined = new MetadataView(List.of(legacyProvider, aspectProvider));
     }
 
     static InterceptionMetadata create(CoreServiceRegistry registry) {
-        return new InterceptionMetadataImpl(registry);
+        return new InterceptionMetadataImpl(legacyProvider(registry), aspectProvider(registry));
     }
 
     static InterceptionMetadata noop() {
-        return new NoopMetadata();
+        return NOOP;
     }
 
-    @Override
-    public <T> InterceptionInvoker<T> createInvoker(ServiceInfo descriptor,
-                                                    Set<Qualifier> typeQualifiers,
-                                                    List<Annotation> typeAnnotations,
-                                                    TypedElementInfo element,
-                                                    InterceptionInvoker<T> targetInvoker,
-                                                    Set<Class<? extends Throwable>> checkedExceptions) {
-        Objects.requireNonNull(descriptor);
-        Objects.requireNonNull(typeQualifiers);
-        Objects.requireNonNull(typeAnnotations);
-        Objects.requireNonNull(element);
-        Objects.requireNonNull(targetInvoker);
-        Objects.requireNonNull(checkedExceptions);
+    static InterceptionMetadata combined(AspectMetadata aspects) {
+        if (aspects instanceof AspectMetadataImpl view) {
+            InterceptionMetadata legacy = view.legacy();
+            return legacy instanceof InterceptionMetadataImpl metadata ? metadata.combined : legacy;
+        }
+        return new AspectAdapter(aspects);
+    }
 
-        var interceptors = interceptors(descriptor, typeAnnotations, element);
-        if (interceptors.isEmpty()) {
-            return targetInvoker;
-        } else {
-            return params -> Invocation.invokeInterception(InterceptionContext.builder()
-                                                                   .serviceInfo(descriptor)
-                                                                   .typeAnnotations(typeAnnotations)
-                                                                   .elementInfo(element)
-                                                                   .build(),
-                                                           interceptors,
-                                                           targetInvoker,
-                                                           params,
-                                                           checkedExceptions);
+    AspectMetadata aspects() {
+        return aspects;
+    }
+
+    private static final class MetadataView extends InterceptorInvokers implements InterceptionMetadata {
+        private MetadataView(List<InterceptorProvider<?>> providers) {
+            super(providers);
         }
     }
 
-    @Override
-    public <T> InterceptionInvoker<T> createInvoker(Object serviceInstance,
-                                                    ServiceInfo descriptor,
-                                                    Set<Qualifier> typeQualifiers,
-                                                    List<Annotation> typeAnnotations,
-                                                    TypedElementInfo element,
-                                                    InterceptionInvoker<T> targetInvoker,
-                                                    Set<Class<? extends Throwable>> checkedExceptions) {
-        Objects.requireNonNull(serviceInstance);
-        Objects.requireNonNull(descriptor);
-        Objects.requireNonNull(typeQualifiers);
-        Objects.requireNonNull(typeAnnotations);
-        Objects.requireNonNull(element);
-        Objects.requireNonNull(targetInvoker);
-        Objects.requireNonNull(checkedExceptions);
-
-        var interceptors = interceptors(descriptor, typeAnnotations, element);
-        if (interceptors.isEmpty()) {
-            return targetInvoker;
-        } else {
-            return params -> Invocation.invokeInterception(InterceptionContext.builder()
-                                                                   .serviceInstance(serviceInstance)
-                                                                   .serviceInfo(descriptor)
-                                                                   .typeAnnotations(typeAnnotations)
-                                                                   .elementInfo(element)
-                                                                   .build(),
-                                                           interceptors,
-                                                           targetInvoker,
-                                                           params,
-                                                           checkedExceptions);
-        }
-    }
-
-    private List<Supplier<Interception.Interceptor>> interceptors(ServiceInfo descriptor,
-                                                                  List<Annotation> typeAnnotations,
-                                                                  TypedElementInfo element) {
-        // need to find all interceptors for the providers (ordered by weight)
-        List<ServiceManager<Interception.Interceptor>> allInterceptors = registry.interceptors();
-        var enclosingType = element.enclosingType();
-        String elementSignature = enclosingType.orElse(descriptor.serviceType())
-                .fqName() + "." + element.signature().text();
-        Set<String> elementSignatures = new LinkedHashSet<>();
-        elementSignatures.add(elementSignature);
-        if (enclosingType.isEmpty()) {
-            descriptor.contracts()
-                    .forEach(contract -> elementSignatures.add(contract.type().fqName() + "."
-                                                                       + element.signature().text()));
-        }
-
-        List<Supplier<Interception.Interceptor>> result = new ArrayList<>();
-
-        for (ServiceManager<Interception.Interceptor> interceptor : allInterceptors) {
-            if (interceptor.descriptor().contracts().contains(ELEMENT_INTERCEPTOR)) {
-                // interceptors of specific elements (methods, constructors)
-                if (applicableElement(elementSignatures, interceptor.descriptor())) {
-                    result.add(new ServiceSupply<>(Lookup.EMPTY, List.of(interceptor)));
-                }
-            } else {
-                if (applicable(typeAnnotations, interceptor.descriptor())) {
-                    result.add(new ServiceSupply<>(Lookup.EMPTY, List.of(interceptor)));
-                    continue;
-                }
-                if (applicable(element.annotations(), interceptor.descriptor())) {
-                    result.add(new ServiceSupply<>(Lookup.EMPTY, List.of(interceptor)));
-                }
-            }
-        }
-
-        return List.copyOf(result);
-    }
-
-    private boolean applicableElement(Set<String> signatures, ServiceInfo serviceInfo) {
-        for (String signature : signatures) {
-            if (serviceInfo.qualifiers().contains(Qualifier.createNamed(signature))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean applicable(List<Annotation> typeAnnotations, ServiceInfo serviceInfo) {
-        for (Annotation typeAnnotation : typeAnnotations) {
-            if (serviceInfo.qualifiers().contains(Qualifier.createNamed(typeAnnotation.typeName().fqName()))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static class NoopMetadata implements InterceptionMetadata {
+    private record AspectAdapter(AspectMetadata aspects) implements InterceptionMetadata {
         @Override
         public <T> InterceptionInvoker<T> createInvoker(ServiceInfo descriptor,
                                                         Set<Qualifier> typeQualifiers,
@@ -172,33 +69,19 @@ class InterceptionMetadataImpl implements InterceptionMetadata {
                                                         TypedElementInfo element,
                                                         InterceptionInvoker<T> targetInvoker,
                                                         Set<Class<? extends Throwable>> checkedExceptions) {
-            Objects.requireNonNull(descriptor);
-            Objects.requireNonNull(typeQualifiers);
-            Objects.requireNonNull(typeAnnotations);
-            Objects.requireNonNull(element);
-            Objects.requireNonNull(targetInvoker);
-            Objects.requireNonNull(checkedExceptions);
-
-            return targetInvoker;
+            return aspects.createInvoker(descriptor, typeQualifiers, typeAnnotations, element, targetInvoker, checkedExceptions);
         }
 
         @Override
-        public <T> InterceptionInvoker<T> createInvoker(Object serviceInstance,
+        public <T> InterceptionInvoker<T> createInvoker(Object instance,
                                                         ServiceInfo descriptor,
                                                         Set<Qualifier> typeQualifiers,
                                                         List<Annotation> typeAnnotations,
                                                         TypedElementInfo element,
                                                         InterceptionInvoker<T> targetInvoker,
                                                         Set<Class<? extends Throwable>> checkedExceptions) {
-            Objects.requireNonNull(serviceInstance);
-            Objects.requireNonNull(descriptor);
-            Objects.requireNonNull(typeQualifiers);
-            Objects.requireNonNull(typeAnnotations);
-            Objects.requireNonNull(element);
-            Objects.requireNonNull(targetInvoker);
-            Objects.requireNonNull(checkedExceptions);
-
-            return targetInvoker;
+            return aspects.createInvoker(instance, descriptor, typeQualifiers, typeAnnotations, element,
+                                         targetInvoker, checkedExceptions);
         }
     }
 }

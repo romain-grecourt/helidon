@@ -27,6 +27,7 @@ import io.helidon.codegen.CodegenException;
 import io.helidon.codegen.CodegenUtil;
 import io.helidon.codegen.ElementInfoPredicates;
 import io.helidon.codegen.classmodel.ClassModel;
+import io.helidon.codegen.classmodel.Javadoc;
 import io.helidon.common.types.AccessModifier;
 import io.helidon.common.types.Annotations;
 import io.helidon.common.types.ElementKind;
@@ -36,6 +37,9 @@ import io.helidon.common.types.TypeName;
 import io.helidon.common.types.TypeNames;
 import io.helidon.common.types.TypedElementInfo;
 
+import static io.helidon.service.codegen.ServiceCodegenTypes.ASPECT_INTERCEPTED;
+import static io.helidon.service.codegen.ServiceCodegenTypes.ASPECT_METADATA;
+import static io.helidon.service.codegen.ServiceCodegenTypes.INTERCEPTION_INTERCEPTED;
 import static io.helidon.service.codegen.ServiceCodegenTypes.INTERCEPT_METADATA;
 import static io.helidon.service.codegen.ServiceCodegenTypes.SERVICE_DESCRIPTOR;
 import static java.util.function.Predicate.not;
@@ -52,14 +56,17 @@ final class InterceptionSupport {
 
     private final RegistryCodegenContext ctx;
     private final Interception interception;
+    private final Interception aspects;
 
-    InterceptionSupport(RegistryCodegenContext ctx, Interception interception) {
+    InterceptionSupport(RegistryCodegenContext ctx, InterceptionStrategy strategy) {
         this.ctx = ctx;
-        this.interception = interception;
+        this.interception = new Interception(strategy, INTERCEPTION_INTERCEPTED);
+        this.aspects = new Interception(strategy == InterceptionStrategy.NONE ? strategy : InterceptionStrategy.EXPLICIT,
+                                        ASPECT_INTERCEPTED);
     }
 
-    Interception interception() {
-        return interception;
+    InterceptionPlan analyze(TypeInfo type, List<TypedElements.ElementMeta> elements) {
+        return new InterceptionPlan(interception.maybeIntercepted(type, elements), aspects.maybeIntercepted(type, elements));
     }
 
     /**
@@ -91,7 +98,8 @@ final class InterceptionSupport {
                                           String packageName) {
         boolean samePackage = packageName.equals(interceptedType.packageName());
 
-        List<TypedElements.ElementMeta> elementMetas = interception.maybeIntercepted(typeInfo);
+        InterceptionPlan plan = analyze(typeInfo, TypedElements.gatherElements(typeInfo));
+        var elementMetas = plan.elements();
         Set<ElementSignature> interceptedSignatures = new HashSet<>();
         elementMetas.stream()
                 .map(TypedElements.ElementMeta::element)
@@ -133,6 +141,7 @@ final class InterceptionSupport {
                                                          interceptedType,
                                                          generatedType,
                                                          elementMetas,
+                                                         plan,
                                                          otherMethods);
         } else {
             return generateInterceptionDelegateClass(roundContext,
@@ -140,6 +149,7 @@ final class InterceptionSupport {
                                                      interceptedType,
                                                      generatedType,
                                                      elementMetas,
+                                                     plan,
                                                      otherMethods);
         }
     }
@@ -216,6 +226,7 @@ final class InterceptionSupport {
                                                   interceptedTypeName,
                                                   interceptionDelegateType,
                                                   interceptedMethods,
+                                                  describedElements.interceptionPlan(),
                                                   plainSignatures);
         } else {
             generateInterceptionDelegateClass(roundContext,
@@ -223,6 +234,7 @@ final class InterceptionSupport {
                                               interceptedTypeName,
                                               interceptionDelegateType,
                                               interceptedMethods,
+                                              describedElements.interceptionPlan(),
                                               plainSignatures);
         }
     }
@@ -232,6 +244,7 @@ final class InterceptionSupport {
                                                        TypeName classType,
                                                        TypeName generatedType,
                                                        List<TypedElements.ElementMeta> elementMetas,
+                                                       InterceptionPlan plan,
                                                        List<TypedElementInfo> otherMethods) {
 
         Optional<TypedElementInfo> foundCtr = typeInfo.elementInfo()
@@ -246,7 +259,7 @@ final class InterceptionSupport {
                                        typeInfo.originatingElementValue());
         }
 
-        var definitions = InterceptedTypeGenerator.MethodDefinition.toDefinitions(ctx, typeInfo, elementMetas);
+        var definitions = InterceptedTypeGenerator.MethodDefinition.toDefinitions(ctx, typeInfo, elementMetas, plan);
 
         var classModel = ClassModel.builder()
                 .accessModifier(AccessModifier.PACKAGE_PRIVATE)
@@ -280,7 +293,7 @@ final class InterceptionSupport {
         classModel.addConstructor(ctr -> ctr
                 .accessModifier(AccessModifier.PRIVATE)
                 .addParameter(interceptMeta -> interceptMeta
-                        .type(INTERCEPT_METADATA)
+                        .type(ASPECT_METADATA)
                         .name(INTERCEPT_META_PARAM))
                 .addParameter(descriptor -> descriptor
                         .type(DESCRIPTOR_TYPE)
@@ -314,7 +327,7 @@ final class InterceptionSupport {
                 .returnType(classType)
                 .name("create")
                 .addParameter(interceptMeta -> interceptMeta
-                        .type(INTERCEPT_METADATA)
+                        .type(ASPECT_METADATA)
                         .name(INTERCEPT_META_PARAM))
                 .addParameter(descriptor -> descriptor
                         .type(DESCRIPTOR_TYPE)
@@ -335,6 +348,7 @@ final class InterceptionSupport {
                 .addContentLine(");")
         );
 
+        legacyCreateMethod(classModel, classType, definitions);
         roundContext.addGeneratedType(generatedType, classModel, classType, typeInfo.originatingElementValue());
 
         return generatedType;
@@ -345,9 +359,10 @@ final class InterceptionSupport {
                                                            TypeName interfaceType,
                                                            TypeName generatedType,
                                                            List<TypedElements.ElementMeta> elementMetas,
+                                                           InterceptionPlan plan,
                                                            List<TypedElementInfo> otherMethods) {
 
-        var definitions = InterceptedTypeGenerator.MethodDefinition.toDefinitions(ctx, typeInfo, elementMetas);
+        var definitions = InterceptedTypeGenerator.MethodDefinition.toDefinitions(ctx, typeInfo, elementMetas, plan);
 
         var classModel = ClassModel.builder()
                 .accessModifier(AccessModifier.PACKAGE_PRIVATE)
@@ -381,7 +396,7 @@ final class InterceptionSupport {
         classModel.addConstructor(ctr -> ctr
                 .accessModifier(AccessModifier.PRIVATE)
                 .addParameter(interceptMeta -> interceptMeta
-                        .type(INTERCEPT_METADATA)
+                        .type(ASPECT_METADATA)
                         .name(INTERCEPT_META_PARAM))
                 .addParameter(descriptor -> descriptor
                         .type(DESCRIPTOR_TYPE)
@@ -411,7 +426,7 @@ final class InterceptionSupport {
                 .returnType(interfaceType)
                 .name("create")
                 .addParameter(interceptMeta -> interceptMeta
-                        .type(INTERCEPT_METADATA)
+                        .type(ASPECT_METADATA)
                         .name(INTERCEPT_META_PARAM))
                 .addParameter(descriptor -> descriptor
                         .type(DESCRIPTOR_TYPE)
@@ -432,9 +447,40 @@ final class InterceptionSupport {
                 .addContentLine(");")
         );
 
+        legacyCreateMethod(classModel, interfaceType, definitions);
         roundContext.addGeneratedType(generatedType, classModel, interfaceType, typeInfo.originatingElementValue());
 
         return generatedType;
+    }
+
+    private static void legacyCreateMethod(ClassModel.Builder classModel,
+                                           TypeName delegateType,
+                                           List<InterceptedTypeGenerator.MethodDefinition> definitions) {
+        if (definitions.stream().noneMatch(it -> it.invoker().requiresLegacyMetadata())) {
+            return;
+        }
+        classModel.addMethod(create -> create
+                .addAnnotation(ServiceCodegenAnnotations.DEPRECATED_INTERCEPTION)
+                .javadoc(Javadoc.builder()
+                                 .add("Create a delegate using legacy metadata.")
+                                 .deprecation("Use the overload that accepts {@code AspectMetadata}.")
+                                 .build())
+                .accessModifier(AccessModifier.PACKAGE_PRIVATE)
+                .isStatic(true)
+                .returnType(delegateType)
+                .name("create")
+                .addParameter(metadata -> metadata.type(INTERCEPT_METADATA).name(INTERCEPT_META_PARAM))
+                .addParameter(descriptor -> descriptor.type(DESCRIPTOR_TYPE).name(DESCRIPTOR_PARAM))
+                .addParameter(delegate -> delegate.type(delegateType).name(DELEGATE_PARAM))
+                .addContent("return create(")
+                .addContent(INTERCEPT_METADATA)
+                .addContent(".aspects(")
+                .addContent(INTERCEPT_META_PARAM)
+                .addContent("), ")
+                .addContent(DESCRIPTOR_PARAM)
+                .addContent(", ")
+                .addContent(DELEGATE_PARAM)
+                .addContentLine(");"));
     }
 
     private void generateOtherMethods(ClassModel.Builder classModel, List<TypedElementInfo> otherMethods) {

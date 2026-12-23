@@ -22,16 +22,40 @@ import java.lang.annotation.Inherited;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.Objects;
 
 import io.helidon.common.Api;
 
 /**
  * Interception annotations and types.
  * This is the entry point for any annotation and type related to interception in Helidon Service Registry.
+ *
+ * @deprecated Use {@link Aspect}. Scheduled for removal in Helidon 31.
  */
 @Api.Stable
+@Deprecated(since = "28.0.0", forRemoval = true)
 public final class Interception {
     private Interception() {
+    }
+
+    /**
+     * Adapt a legacy entry-point interceptor for an Aspect chain.
+     *
+     * @param legacy the legacy interceptor
+     * @return an Aspect interceptor that invokes the legacy interceptor with the same context and arguments
+     * @deprecated Compatibility adapter scheduled for removal in Helidon 31.
+     */
+    @Api.Internal
+    @Deprecated(since = "28.0.0", forRemoval = true)
+    public static Aspect.EntryPointInterceptor aspect(EntryPointInterceptor legacy) {
+        Objects.requireNonNull(legacy);
+        return new Aspect.EntryPointInterceptor() {
+            @Override
+            public <T> T proceed(InterceptionContext context, Aspect.Interceptor.Chain<T> chain, Object... args)
+                    throws Exception {
+                return legacy.proceed(context, chain::proceed, args);
+            }
+        };
     }
 
     /**
@@ -39,11 +63,14 @@ public final class Interception {
      * This will intercept any method in an annotated type, or an annotated method.
      *
      * @see Interception.Interceptor
+     *
+     * @deprecated Use {@link Aspect.Intercepted}.
      */
     @Documented
     @Retention(RetentionPolicy.CLASS)
     @Target(ElementType.ANNOTATION_TYPE)
     @Inherited
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public @interface Intercepted {
     }
 
@@ -65,10 +92,13 @@ public final class Interception {
      *     <li>The constructor should have no side effects, as the instance will act only as a wrapper for the delegate</li>
      *     <li>All invoked methods must be accessible (at least package local)</li>
      * </ul>
+     *
+     * @deprecated Use {@link Aspect.Delegate}.
      */
     @Documented
     @Retention(RetentionPolicy.CLASS)
     @Target(ElementType.TYPE)
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public @interface Delegate {
     }
 
@@ -80,10 +110,13 @@ public final class Interception {
      * If the factory provides an interface, this annotation is not needed, as interfaces are safe to delegate.
      *
      * @see Interception.Delegate
+     *
+     * @deprecated Use {@link Aspect.ExternalDelegate}.
      */
     @Documented
     @Retention(RetentionPolicy.CLASS)
     @Target(ElementType.TYPE)
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public @interface ExternalDelegate {
         /**
          * Type provided by this service factory that is a class and should support interception.
@@ -96,8 +129,11 @@ public final class Interception {
     /**
      * Implementors of this contract must be {@link io.helidon.service.registry.Service.Named}
      * according to the {@link Interception.Intercepted} annotation they support.
+     *
+     * @deprecated Use {@link Aspect.Interceptor}.
      */
     @Service.Contract
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public interface Interceptor {
 
         /**
@@ -117,7 +153,10 @@ public final class Interception {
          * Represents the next in line for interception, terminating with a call to the service instance.
          *
          * @param <V> the return value
+         *
+         * @deprecated Use {@link Aspect.Interceptor.Chain}.
          */
+        @Deprecated(since = "28.0.0", forRemoval = true)
         interface Chain<V> {
             /**
              * Call the next interceptor in line, or finish with the call to the service being intercepted.
@@ -138,7 +177,10 @@ public final class Interception {
      * Interceptor for a specific element and annotation.
      * Implementations of this interface are {@link io.helidon.service.registry.Service.Named} by the
      * fully qualified target type + "." + element signature.
+     *
+     * @deprecated Use {@link AspectSupport.ElementInterceptor}.
      */
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public interface ElementInterceptor extends Interceptor {
     }
 
@@ -159,10 +201,13 @@ public final class Interception {
      * Important note: entry point interceptors only trigger for entry points fully managed by Helidon, such as when
      * using Helidon Declarative. This is not triggered when using injection without declarative endpoint (i.e. when setting
      * up WebServer using routing imperatively).
+     *
+     * @deprecated Use {@link Aspect.EntryPointInterceptor}.
      */
     @Api.Preview
     @Api.Since("4.3.0")
     @Service.Contract
+    @Deprecated(since = "28.0.0", forRemoval = true)
     public interface EntryPointInterceptor {
         /*
         Developer note:

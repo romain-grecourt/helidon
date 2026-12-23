@@ -125,9 +125,13 @@ class DeclarativeGrpcTest {
 
     @Test
     void testUnary() {
+        GrpcAspectEntryPointRecorder.greetCallsAndReset();
+        GrpcAspectEntryPointRecorder.legacyGreetCallsAndReset();
         var response = blockingStub.greet(request("Tomas"));
 
         assertThat(response.getMessage(), is("Hello Tomas"));
+        assertThat(GrpcAspectEntryPointRecorder.greetCallsAndReset(), is(1));
+        assertThat(GrpcAspectEntryPointRecorder.legacyGreetCallsAndReset(), is(1));
     }
 
     @Test

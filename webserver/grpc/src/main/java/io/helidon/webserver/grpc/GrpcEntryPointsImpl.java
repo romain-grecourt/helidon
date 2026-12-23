@@ -16,15 +16,13 @@
 
 package io.helidon.webserver.grpc;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
-import io.helidon.common.Weighted;
-import io.helidon.common.Weights;
 import io.helidon.common.types.Annotation;
 import io.helidon.common.types.TypedElementInfo;
+import io.helidon.service.registry.Aspect;
+import io.helidon.service.registry.AspectSupport;
 import io.helidon.service.registry.Interception;
 import io.helidon.service.registry.InterceptionContext;
 import io.helidon.service.registry.Qualifier;
@@ -40,24 +38,28 @@ import io.grpc.Status;
 import io.grpc.StatusException;
 import io.grpc.StatusRuntimeException;
 
+@SuppressWarnings("removal")
 @Service.Singleton
 class GrpcEntryPointsImpl implements GrpcEntryPoint.EntryPoints {
     private static final System.Logger LOGGER = System.getLogger(GrpcEntryPointsImpl.class.getName());
     private static final ServerInterceptor NOOP = new NoopServerInterceptor();
 
-    private final boolean noInterceptors;
-    private final List<GrpcEntryPoint.Interceptor> interceptors;
+    private final AspectSupport.EntryPoints entryPoints;
 
     @Service.Inject
-    GrpcEntryPointsImpl(List<ServiceInstance<Interception.EntryPointInterceptor>> entryPointInterceptors,
-                        List<ServiceInstance<GrpcEntryPoint.Interceptor>> grpcEntryPointInterceptors) {
-        this.noInterceptors = entryPointInterceptors.isEmpty() && grpcEntryPointInterceptors.isEmpty();
-        this.interceptors = merge(entryPointInterceptors, grpcEntryPointInterceptors);
+    GrpcEntryPointsImpl(List<ServiceInstance<Interception.EntryPointInterceptor>> legacyEntryPoints,
+                        List<ServiceInstance<Aspect.EntryPointInterceptor>> aspectEntryPoints,
+                        List<ServiceInstance<GrpcEntryPoint.Interceptor>> grpcEntryPoints) {
+        var builder = AspectSupport.EntryPoints.builder();
+        grpcEntryPoints.forEach(it -> builder.add(asAspect(it.get()), it.weight()));
+        legacyEntryPoints.forEach(it -> builder.add(Interception.aspect(it.get()), it.weight()));
+        aspectEntryPoints.forEach(it -> builder.add(it.get(), it.weight()));
+        this.entryPoints = builder.build();
     }
 
     @Override
     public boolean hasInterceptors() {
-        return !noInterceptors;
+        return !entryPoints.isEmpty();
     }
 
     @Override
@@ -66,7 +68,7 @@ class GrpcEntryPointsImpl implements GrpcEntryPoint.EntryPoints {
                                          List<Annotation> typeAnnotations,
                                          TypedElementInfo methodInfo) {
 
-        if (noInterceptors) {
+        if (entryPoints.isEmpty()) {
             return NOOP;
         }
 
@@ -76,42 +78,21 @@ class GrpcEntryPointsImpl implements GrpcEntryPoint.EntryPoints {
                 .serviceInfo(descriptor)
                 .build();
 
-        return new EntryPointInterceptor(ctx, interceptors);
+        return new EntryPointInterceptor(ctx, entryPoints);
     }
 
-    private static List<GrpcEntryPoint.Interceptor> merge(
-            List<ServiceInstance<Interception.EntryPointInterceptor>> entryPoints,
-            List<ServiceInstance<GrpcEntryPoint.Interceptor>> grpcEntryPoints) {
-
-        List<WeightedInterceptor> merged = new ArrayList<>();
-        grpcEntryPoints.stream()
-                .map(it -> new WeightedInterceptor(it.get(), it.weight()))
-                .forEach(merged::add);
-
-        entryPoints.stream()
-                .map(it -> new WeightedInterceptor(toGrpcEntryPoint(it.get()), it.weight()))
-                .forEach(merged::add);
-        Weights.sort(merged);
-
-        return merged.stream()
-                .map(WeightedInterceptor::interceptor)
-                .collect(Collectors.toUnmodifiableList());
-    }
-
-    private static GrpcEntryPoint.Interceptor toGrpcEntryPoint(Interception.EntryPointInterceptor entryPointInterceptor) {
-        return new GrpcEntryPoint.Interceptor() {
+    static Aspect.EntryPointInterceptor asAspect(GrpcEntryPoint.Interceptor interceptor) {
+        return new Aspect.EntryPointInterceptor() {
             @Override
-            public <ReqT, RespT> ServerCall.Listener<ReqT> intercept(InterceptionContext interceptionContext,
-                                                                     GrpcEntryPoint.Interceptor.Chain<ReqT, RespT> chain,
-                                                                     ServerCall<ReqT, RespT> call,
-                                                                     Metadata headers) throws Exception {
-                return entryPointInterceptor.proceed(interceptionContext, chain, call, headers);
+            @SuppressWarnings("unchecked")
+            public <T> T proceed(InterceptionContext ctx, Aspect.Interceptor.Chain<T> chain, Object... args) throws Exception {
+                return (T) interceptor.intercept(ctx,
+                                                 (call, headers) -> (ServerCall.Listener<Object>)
+                                                         chain.proceed(new Object[] {call, headers}),
+                                                 (ServerCall<Object, Object>) args[0],
+                                                 (Metadata) args[1]);
             }
         };
-    }
-
-    private record WeightedInterceptor(GrpcEntryPoint.Interceptor interceptor,
-                                       double weight) implements Weighted {
     }
 
     private static class NoopServerInterceptor implements ServerInterceptor {
@@ -125,19 +106,23 @@ class GrpcEntryPointsImpl implements GrpcEntryPoint.EntryPoints {
 
     static final class EntryPointInterceptor implements ServerInterceptor {
         private final InterceptionContext ctx;
-        private final List<GrpcEntryPoint.Interceptor> interceptors;
+        private final AspectSupport.EntryPoints entryPoints;
 
-        EntryPointInterceptor(InterceptionContext ctx, List<GrpcEntryPoint.Interceptor> interceptors) {
+        EntryPointInterceptor(InterceptionContext ctx, AspectSupport.EntryPoints entryPoints) {
             this.ctx = ctx;
-            this.interceptors = interceptors;
+            this.entryPoints = entryPoints;
         }
 
         @Override
+        @SuppressWarnings("unchecked")
         public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(ServerCall<ReqT, RespT> call,
                                                                      Metadata headers,
                                                                      ServerCallHandler<ReqT, RespT> next) {
             try {
-                return createChain(next).proceed(call, headers);
+                return entryPoints.invoke(ctx,
+                                          args -> next.startCall((ServerCall<ReqT, RespT>) args[0], (Metadata) args[1]),
+                                          call,
+                                          headers);
             } catch (Exception e) {
                 Throwable current = e;
                 boolean grpcStatus = false;
@@ -158,47 +143,6 @@ class GrpcEntryPointsImpl implements GrpcEntryPoint.EntryPoints {
                 return new ServerCall.Listener<>() {
                 };
             }
-        }
-
-        private <ReqT, RespT> GrpcEntryPoint.Interceptor.Chain<ReqT, RespT> createChain(
-                ServerCallHandler<ReqT, RespT> next) {
-            return new Invocation<>(ctx, interceptors, next);
-        }
-    }
-
-    private static class Invocation<ReqT, RespT> implements GrpcEntryPoint.Interceptor.Chain<ReqT, RespT> {
-        private final InterceptionContext ctx;
-        private final List<GrpcEntryPoint.Interceptor> interceptors;
-        private final ServerCallHandler<ReqT, RespT> next;
-
-        private int interceptorPos;
-
-        private Invocation(InterceptionContext ctx,
-                           List<GrpcEntryPoint.Interceptor> interceptors,
-                           ServerCallHandler<ReqT, RespT> next) {
-            this.ctx = ctx;
-            this.interceptors = interceptors;
-            this.next = next;
-        }
-
-        @Override
-        public ServerCall.Listener<ReqT> proceed(ServerCall<ReqT, RespT> call, Metadata headers) throws Exception {
-            if (interceptorPos < interceptors.size()) {
-                var interceptor = interceptors.get(interceptorPos);
-                interceptorPos++;
-                try {
-                    return interceptor.intercept(ctx, this, call, headers);
-                } catch (Exception e) {
-                    interceptorPos--;
-                    throw e;
-                }
-            }
-            return next.startCall(call, headers);
-        }
-
-        @Override
-        public String toString() {
-            return String.valueOf(ctx.elementInfo());
         }
     }
 }

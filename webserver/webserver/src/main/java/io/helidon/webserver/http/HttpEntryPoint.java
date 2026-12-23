@@ -66,6 +66,13 @@ public class HttpEntryPoint {
          * Invocation chain for HTTP Entry point.
          */
         interface Chain extends Interception.Interceptor.Chain<Void> {
+            /**
+             * {@inheritDoc}
+             *
+             * @deprecated Use {@link #proceed(ServerRequest, ServerResponse)}.
+             *             Scheduled for removal with the legacy chain in Helidon 31.
+             */
+            @Deprecated(since = "28.0.0", forRemoval = true)
             @Override
             default Void proceed(Object[] args) throws Exception {
                 proceed((ServerRequest) args[0], (ServerResponse) args[1]);
