@@ -38,6 +38,7 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
 
 class JdbcAliasTransactionMetadataTest {
 
@@ -116,8 +117,8 @@ class JdbcAliasTransactionMetadataTest {
         String descriptor = Files.readString(result.sourceOutput()
                                                     .resolve("example/TypedRepository__Jdbc__ServiceDescriptor.java"));
         assertThat(descriptor, containsString("io.helidon.transaction.Tx.Required"));
-        assertThat(descriptor, containsString(".createInvoker(this,"));
-        assertThat(descriptor, containsString("CTOR_ELEMENT,"));
+        assertThat(descriptor,
+                   matchesPattern("(?s).*\\.createInvoker\\(\\s*this,\\s*QUALIFIERS,\\s*ANNOTATIONS,\\s*CTOR_ELEMENT,.*"));
         assertThat(Files.exists(result.classOutput().resolve("example/TypedRepository__Jdbc__Intercepted.class")), is(true));
     }
 
