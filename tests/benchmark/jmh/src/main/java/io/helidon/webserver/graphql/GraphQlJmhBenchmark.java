@@ -179,6 +179,7 @@ public class GraphQlJmhBenchmark {
                         }
                         """);
         GraphQlEntryPointsImpl entryPoints = new GraphQlEntryPointsImpl(List.of(),
+                                                                        List.of(),
                                                                         List.of(new BenchmarkInstance<>(interceptor())));
         RuntimeWiring runtimeWiring = RuntimeWiring.newRuntimeWiring()
                 .type("Query", builder -> builder
